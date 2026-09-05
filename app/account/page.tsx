@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { AlertTriangle, Check, LogOut, Megaphone, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, Check, LogOut, Megaphone, Plus, Store, Trash2 } from "lucide-react";
 import { Avatar } from "@/components/Avatar";
 import { SiteHeader } from "@/components/SiteHeader";
 import { ThemeSelector } from "@/components/theme/ThemeSelector";
@@ -138,12 +138,20 @@ export default function AccountPage() {
                   Followers &amp; requests
                 </a>
                 {isFounder ? (
-                  <a
-                    href="/account/ads"
-                    className="inline-flex items-center gap-2 rounded-full border border-scrolls-gold/35 px-5 py-3 text-sm font-bold text-scrolls-gold transition hover:bg-scrolls-gold/10"
-                  >
-                    <Megaphone size={18} /> Ad terminal
-                  </a>
+                  <>
+                    <a
+                      href="/account/ads"
+                      className="inline-flex items-center gap-2 rounded-full border border-scrolls-gold/35 px-5 py-3 text-sm font-bold text-scrolls-gold transition hover:bg-scrolls-gold/10"
+                    >
+                      <Megaphone size={18} /> Ad terminal
+                    </a>
+                    <a
+                      href="/account/yokal"
+                      className="inline-flex items-center gap-2 rounded-full border border-emerald-300/35 px-5 py-3 text-sm font-bold text-emerald-300 transition hover:bg-emerald-300/10"
+                    >
+                      <Store size={18} /> Yokal portal
+                    </a>
+                  </>
                 ) : null}
                 <button
                   type="button"

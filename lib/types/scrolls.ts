@@ -1,5 +1,26 @@
 export type UUID = string;
 
+export type YokalRestaurantApplication = {
+  id: UUID;
+  applicantID: UUID;
+  restaurantID?: UUID | null;
+  restaurantName: string;
+  cuisine: string;
+  neighborhood: string;
+  address: string;
+  city: string;
+  summary: string;
+  status: "pending" | "approved" | "rejected";
+  reviewerNotes?: string | null;
+  applicant?: {
+    username?: string;
+    display_name?: string;
+    home_city?: string | null;
+  } | null;
+  submittedAt: string;
+  updatedAt: string;
+};
+
 export type ScrollsUser = {
   id: UUID;
   username: string;

@@ -16,7 +16,8 @@ import type {
   ScrollsUser,
   SearchPostsResponse,
   SignupPayload,
-  UploadToken
+  UploadToken,
+  YokalRestaurantApplication
 } from "@/lib/types/scrolls";
 
 const supabaseURL = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -145,6 +146,36 @@ export async function searchPosts(query: string, token?: string) {
 
 export async function fetchProfile(username: string, token?: string) {
   return request<ScrollsUser>(`/users/by-username/${encodeURIComponent(username)}`, { cache: "no-store" }, token);
+}
+
+export async function fetchYokalRestaurantApplications(
+  token: string,
+  status: "pending" | "approved" | "rejected" | "all" = "pending"
+) {
+  const params = new URLSearchParams({ status, limit: "200" });
+  const result = await request<{ applications?: YokalRestaurantApplication[] }>(
+    `/yokal/founder/restaurant-applications?${params}`,
+    { cache: "no-store" },
+    token
+  );
+  return result.applications ?? [];
+}
+
+export async function reviewYokalRestaurantApplication(
+  applicationID: string,
+  status: "approved" | "rejected",
+  reviewerNotes: string,
+  token: string
+) {
+  const result = await request<{ application: YokalRestaurantApplication }>(
+    `/yokal/founder/restaurant-applications/${encodeURIComponent(applicationID)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ status, reviewerNotes: reviewerNotes.trim() || null })
+    },
+    token
+  );
+  return result.application;
 }
 
 export async function fetchAuthorPosts(authorID: string, token?: string) {

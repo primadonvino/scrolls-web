@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronDown, Home, LogOut, Megaphone, Menu, Pen, Plus, Radio, Search, User, X } from "lucide-react";
+import { Check, ChevronDown, Home, LogOut, Megaphone, Menu, Pen, Plus, Radio, Search, Store, User, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
@@ -81,6 +81,7 @@ export function SiteHeader() {
         { href: "/circles", label: "Circles", icon: <CirclesIcon size={20} /> },
         { href: "/compose", label: "Create", icon: <Pen size={20} /> },
         ...(isFounder ? [{ href: "/account/ads", label: "Ad terminal", icon: <Megaphone size={20} /> }] : []),
+        ...(isFounder ? [{ href: "/account/yokal", label: "Yokal portal", icon: <Store size={20} /> }] : []),
         { href: accountHref, label: "Profile", icon: <User size={20} /> }
       ]
     : [
