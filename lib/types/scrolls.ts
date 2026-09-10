@@ -10,6 +10,14 @@ export type YokalRestaurantApplication = {
   address: string;
   city: string;
   summary: string;
+  applicationType?: "new" | "claim";
+  targetRestaurantID?: UUID | null;
+  proofRole?: string | null;
+  proofBusinessEmail?: string | null;
+  proofBusinessPhone?: string | null;
+  proofWebsiteURL?: string | null;
+  proofDocumentURL?: string | null;
+  proofDetails?: string | null;
   status: "pending" | "approved" | "rejected";
   reviewerNotes?: string | null;
   applicant?: {

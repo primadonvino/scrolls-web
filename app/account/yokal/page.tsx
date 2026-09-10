@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Clock3, MapPin, RefreshCw, ShieldAlert, Store, UserRound, XCircle } from "lucide-react";
+import { BadgeCheck, CheckCircle2, Clock3, ExternalLink, MapPin, RefreshCw, ShieldAlert, Store, UserRound, XCircle } from "lucide-react";
 import { SiteHeader } from "@/components/SiteHeader";
 import { fetchYokalRestaurantApplications, reviewYokalRestaurantApplication } from "@/lib/api/scrolls";
 import { readFreshSession } from "@/lib/auth/session";
@@ -161,6 +161,7 @@ function ApplicationRow({
 }) {
   const [notes, setNotes] = useState(application.reviewerNotes ?? "");
   const applicantName = application.applicant?.display_name || application.applicant?.username || application.applicantID;
+  const isClaim = application.applicationType === "claim";
 
   return (
     <article className="rounded-2xl border border-white/10 bg-white/[0.04] p-5">
@@ -168,6 +169,9 @@ function ApplicationRow({
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className={`rounded-full px-3 py-1 text-xs font-black capitalize ${statusClass(application.status)}`}>{application.status}</span>
+            <span className={`rounded-full px-3 py-1 text-xs font-black ${isClaim ? "bg-scrolls-gold/15 text-scrolls-gold" : "bg-white/10 text-white/60"}`}>
+              {isClaim ? "Ownership claim" : "New listing"}
+            </span>
             <span className="text-xs text-white/40">Submitted {new Date(application.submittedAt).toLocaleDateString()}</span>
           </div>
           <h2 className="mt-3 text-2xl font-black">{application.restaurantName}</h2>
@@ -177,6 +181,27 @@ function ApplicationRow({
           {application.summary ? <p className="mt-4 max-w-3xl text-sm leading-6 text-white/62">{application.summary}</p> : null}
         </div>
       </div>
+
+      {isClaim ? (
+        <section className="mt-5 border-t border-white/10 pt-5">
+          <h3 className="flex items-center gap-2 text-sm font-black text-white">
+            <BadgeCheck size={18} className="text-scrolls-gold" /> Ownership verification
+          </h3>
+          <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
+            <ProofField label="Role" value={application.proofRole} />
+            <ProofField label="Business phone" value={application.proofBusinessPhone} href={application.proofBusinessPhone ? `tel:${application.proofBusinessPhone}` : undefined} />
+            <ProofField label="Business email" value={application.proofBusinessEmail} href={application.proofBusinessEmail ? `mailto:${application.proofBusinessEmail}` : undefined} />
+            <ProofField label="Official website" value={application.proofWebsiteURL} href={application.proofWebsiteURL ?? undefined} external />
+            <ProofField label="Supporting document" value={application.proofDocumentURL} href={application.proofDocumentURL ?? undefined} external />
+            <ProofField label="Restaurant page ID" value={application.targetRestaurantID} />
+          </dl>
+          <div className="mt-3 rounded-xl border border-white/10 bg-black/25 p-4">
+            <p className="text-xs font-black uppercase tracking-[0.14em] text-white/40">Ownership details</p>
+            <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-white/72">{application.proofDetails || "No additional details supplied."}</p>
+          </div>
+          <p className="mt-3 text-xs text-white/40">Private founder review information. Approval links this existing Yokal page to the applicant&apos;s Scrolls account.</p>
+        </section>
+      ) : null}
 
       <label className="mt-5 block text-xs font-black uppercase tracking-[0.16em] text-white/40" htmlFor={`notes-${application.id}`}>Private review notes</label>
       <textarea
@@ -207,6 +232,31 @@ function ApplicationRow({
         </button>
       </div>
     </article>
+  );
+}
+
+function ProofField({
+  label,
+  value,
+  href,
+  external = false
+}: {
+  label: string;
+  value?: string | null;
+  href?: string;
+  external?: boolean;
+}) {
+  return (
+    <div className="min-w-0 rounded-xl border border-white/10 bg-white/[0.03] p-3">
+      <dt className="text-xs font-black uppercase tracking-[0.12em] text-white/38">{label}</dt>
+      <dd className="mt-1 break-words text-white/75">
+        {href && value ? (
+          <a href={href} target={external ? "_blank" : undefined} rel={external ? "noreferrer" : undefined} className="inline-flex items-center gap-1.5 text-scrolls-gold hover:underline">
+            {value}{external ? <ExternalLink size={14} /> : null}
+          </a>
+        ) : value || "Not provided"}
+      </dd>
+    </div>
   );
 }
 
