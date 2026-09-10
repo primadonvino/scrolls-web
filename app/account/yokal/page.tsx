@@ -50,18 +50,27 @@ export default function FounderYokalPage() {
     }, {});
   }, [applications]);
 
+  const groupedApplications = useMemo(() => groupApplicationsByLocation(applications), [applications]);
+
   async function review(application: YokalRestaurantApplication, status: "approved" | "rejected", notes: string) {
     const fresh = await readFreshSession();
     if (!fresh?.token) {
       setError("Log in as the founder to review Yokal applications.");
       return;
     }
+    if (application.applicationType === "claim" && status === "rejected" && !notes.trim()) {
+      setError("Add a private denial reason before rejecting an ownership claim.");
+      return;
+    }
     setBusyID(application.id);
     setError(null);
     setMessage(null);
     try {
-      await reviewYokalRestaurantApplication(application.id, status, notes, fresh.token);
-      setMessage(`${application.restaurantName} ${status}.`);
+      const reviewed = await reviewYokalRestaurantApplication(application.id, status, notes, fresh.token);
+      const outcome = reviewed.applicationType === "claim"
+        ? reviewed.status === "approved" ? "ownership confirmed" : "ownership denied"
+        : reviewed.status === "approved" ? "listing approved" : "listing denied";
+      setMessage(`${reviewed.restaurantName}: ${outcome}. The backend record has been updated.`);
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save this review.");
@@ -122,14 +131,39 @@ export default function FounderYokalPage() {
                 <h2 className="mt-3 text-xl font-black">No {filter === "all" ? "" : filter} applications</h2>
               </div>
             ) : (
-              <div className="space-y-4">
-                {applications.map((application) => (
-                  <ApplicationRow
-                    key={application.id}
-                    application={application}
-                    busy={busyID === application.id}
-                    onReview={review}
-                  />
+              <div className="space-y-10">
+                {groupedApplications.map((stateGroup) => (
+                  <section key={stateGroup.state} aria-labelledby={`state-${stateGroup.state}`}>
+                    <div className="mb-5 flex items-end justify-between gap-4 border-b border-white/12 pb-3">
+                      <div>
+                        <p className="text-xs font-black uppercase tracking-[0.18em] text-white/40">State</p>
+                        <h2 id={`state-${stateGroup.state}`} className="mt-1 text-2xl font-black">{stateGroup.state}</h2>
+                      </div>
+                      <span className="text-sm font-bold text-white/45">{stateGroup.count} {stateGroup.count === 1 ? "application" : "applications"}</span>
+                    </div>
+
+                    <div className="space-y-8">
+                      {stateGroup.cities.map((cityGroup) => (
+                        <div key={`${stateGroup.state}-${cityGroup.city}`}>
+                          <div className="mb-3 flex items-center gap-2 text-scrolls-gold">
+                            <MapPin size={17} />
+                            <h3 className="font-black">{cityGroup.city}</h3>
+                            <span className="text-xs font-bold text-white/35">{cityGroup.applications.length}</span>
+                          </div>
+                          <div className="space-y-4">
+                            {cityGroup.applications.map((application) => (
+                              <ApplicationRow
+                                key={application.id}
+                                application={application}
+                                busy={busyID === application.id}
+                                onReview={review}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
                 ))}
               </div>
             )}
@@ -188,6 +222,7 @@ function ApplicationRow({
             <BadgeCheck size={18} className="text-scrolls-gold" /> Ownership verification
           </h3>
           <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
+            <ProofField label="Applicant Scrolls ID" value={application.applicantID} />
             <ProofField label="Role" value={application.proofRole} />
             <ProofField label="Business phone" value={application.proofBusinessPhone} href={application.proofBusinessPhone ? `tel:${application.proofBusinessPhone}` : undefined} />
             <ProofField label="Business email" value={application.proofBusinessEmail} href={application.proofBusinessEmail ? `mailto:${application.proofBusinessEmail}` : undefined} />
@@ -203,7 +238,24 @@ function ApplicationRow({
         </section>
       ) : null}
 
-      <label className="mt-5 block text-xs font-black uppercase tracking-[0.16em] text-white/40" htmlFor={`notes-${application.id}`}>Private review notes</label>
+      {application.status !== "pending" ? (
+        <div className={`mt-5 rounded-xl border p-4 ${application.status === "approved" ? "border-emerald-300/20 bg-emerald-300/10" : "border-red-300/20 bg-red-300/10"}`}>
+          <p className={`font-black ${application.status === "approved" ? "text-emerald-200" : "text-red-100"}`}>
+            {isClaim
+              ? application.status === "approved" ? "Ownership confirmed" : "Ownership denied"
+              : application.status === "approved" ? "Listing approved" : "Listing denied"}
+          </p>
+          <p className="mt-1 text-xs text-white/48">
+            Persisted {application.reviewedAt ? new Date(application.reviewedAt).toLocaleString() : "on the backend"}
+            {application.reviewedBy ? ` by ${application.reviewedBy}` : ""}.
+            {application.status === "approved" && application.restaurantID ? ` Linked restaurant ${application.restaurantID}.` : ""}
+          </p>
+        </div>
+      ) : null}
+
+      <label className="mt-5 block text-xs font-black uppercase tracking-[0.16em] text-white/40" htmlFor={`notes-${application.id}`}>
+        Private review notes{isClaim && application.status !== "approved" ? " · required for denial" : ""}
+      </label>
       <textarea
         id={`notes-${application.id}`}
         value={notes}
@@ -216,23 +268,76 @@ function ApplicationRow({
       <div className="mt-4 flex flex-wrap gap-2">
         <button
           type="button"
-          disabled={busy}
+          disabled={busy || application.status === "approved"}
           onClick={() => onReview(application, "approved", notes)}
           className="inline-flex items-center gap-2 rounded-full bg-emerald-400 px-5 py-2.5 text-sm font-black text-black disabled:opacity-40"
         >
-          <CheckCircle2 size={17} /> Approve restaurant
+          <CheckCircle2 size={17} /> {isClaim ? "Confirm ownership" : "Approve restaurant"}
         </button>
         <button
           type="button"
-          disabled={busy}
+          disabled={busy || application.status === "rejected"}
           onClick={() => onReview(application, "rejected", notes)}
           className="inline-flex items-center gap-2 rounded-full border border-red-300/30 px-5 py-2.5 text-sm font-black text-red-100 disabled:opacity-40"
         >
-          <XCircle size={17} /> Reject
+          <XCircle size={17} /> {isClaim ? "Deny ownership" : "Reject"}
         </button>
       </div>
     </article>
   );
+}
+
+type CityApplicationGroup = {
+  city: string;
+  applications: YokalRestaurantApplication[];
+};
+
+type StateApplicationGroup = {
+  state: string;
+  count: number;
+  cities: CityApplicationGroup[];
+};
+
+function groupApplicationsByLocation(applications: YokalRestaurantApplication[]): StateApplicationGroup[] {
+  const grouped = new Map<string, Map<string, YokalRestaurantApplication[]>>();
+
+  applications.forEach((application) => {
+    const parsed = parseApplicationLocation(application.address);
+    const state = application.state?.trim().toUpperCase() || parsed.state || "Unspecified state";
+    const city = application.city?.trim() || parsed.city || "Unspecified city";
+    const cities = grouped.get(state) ?? new Map<string, YokalRestaurantApplication[]>();
+    const cityApplications = cities.get(city) ?? [];
+    cityApplications.push(application);
+    cities.set(city, cityApplications);
+    grouped.set(state, cities);
+  });
+
+  return [...grouped.entries()]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([state, cities]) => {
+      const cityGroups = [...cities.entries()]
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([city, cityApplications]) => ({
+          city,
+          applications: cityApplications.sort((left, right) => left.restaurantName.localeCompare(right.restaurantName))
+        }));
+      return {
+        state,
+        count: cityGroups.reduce((total, group) => total + group.applications.length, 0),
+        cities: cityGroups
+      };
+    });
+}
+
+function parseApplicationLocation(address: string): { city: string; state: string } {
+  const parts = address.split(",").map((part) => part.trim()).filter(Boolean);
+  for (let index = parts.length - 1; index >= 0; index -= 1) {
+    const match = parts[index].toUpperCase().match(/^([A-Z]{2})(?:\s+\d{5}(?:-\d{4})?)?$/);
+    if (match) {
+      return { city: index > 0 ? parts[index - 1] : "", state: match[1] };
+    }
+  }
+  return { city: "", state: "" };
 }
 
 function ProofField({

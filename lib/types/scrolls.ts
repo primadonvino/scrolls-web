@@ -9,6 +9,7 @@ export type YokalRestaurantApplication = {
   neighborhood: string;
   address: string;
   city: string;
+  state?: string;
   summary: string;
   applicationType?: "new" | "claim";
   targetRestaurantID?: UUID | null;
@@ -20,6 +21,8 @@ export type YokalRestaurantApplication = {
   proofDetails?: string | null;
   status: "pending" | "approved" | "rejected";
   reviewerNotes?: string | null;
+  reviewedBy?: UUID | null;
+  reviewedAt?: string | null;
   applicant?: {
     username?: string;
     display_name?: string;
