@@ -453,8 +453,9 @@ export type MusicTrackUpload = {
 /**
  * Publishes a music post. Mirrors the iOS/Android music flow: upload the cover
  * art + each track's audio to R2 under `music/<owner>/<postId>/…`, assemble the
- * `[MUSIC] …` caption markers, and create a TEXT post with the cover attached.
- * No new backend support is required — it reuses /upload-token and /posts.
+ * `[MUSIC] …` caption markers, and create a VIDEO-typed post whose asset is
+ * track 1's audio (the backend rejects music posts without an .m4a/.aac/.wav
+ * asset) with the cover attached. Reuses /upload-token and /posts.
  */
 export async function createMusicPost(
   params: {
@@ -472,6 +473,12 @@ export async function createMusicPost(
   onProgress?: UploadProgress
 ): Promise<CreatePostResponse> {
   if (!params.tracks.length) throw new Error("Add at least one audio track.");
+  // Track 1 becomes the post asset, which the backend only accepts as AAC,
+  // M4A, or WAV — fail before uploading anything rather than after.
+  const firstTrackExt = AUDIO_EXT[params.tracks[0].file.type || "audio/mpeg"] ?? "m4a";
+  if (!["m4a", "aac", "wav"].includes(firstTrackExt)) {
+    throw new Error("Track 1 must be AAC, M4A, or WAV audio.");
+  }
   const postID = crypto.randomUUID();
   const owner = params.authorID.toLowerCase();
   const step = stepProgress(1 + params.tracks.length, onProgress);
@@ -488,6 +495,7 @@ export async function createMusicPost(
 
   // Each track's audio → R2, collecting public URLs for the caption payload.
   const trackMeta: MusicTrack[] = [];
+  let firstTrackToken: UploadToken | null = null;
   for (let index = 0; index < params.tracks.length; index++) {
     const track = params.tracks[index];
     const contentType = track.file.type || "audio/mpeg";
@@ -498,6 +506,7 @@ export async function createMusicPost(
       maxBytes: 60 * 1024 * 1024
     });
     const publicURL = await uploadFileToR2(trackToken, track.file, step(1 + index));
+    if (index === 0) firstTrackToken = trackToken;
     trackMeta.push({
       id: crypto.randomUUID(),
       title: track.title.trim() || `Track ${index + 1}`,
@@ -526,18 +535,18 @@ export async function createMusicPost(
       id: postID,
       authorID: params.authorID,
       user_id: params.authorID,
-      type: "text",
+      type: "video",
       caption,
       websiteURL: null,
       locationCity: null,
       textBody: null,
-      assetProvider: null,
-      assetBucket: null,
-      assetObjectKey: null,
+      assetProvider: firstTrackToken?.provider ?? null,
+      assetBucket: firstTrackToken?.bucket ?? null,
+      assetObjectKey: firstTrackToken?.objectKey ?? null,
       coverProvider: coverToken.provider,
       coverBucket: coverToken.bucket,
       coverObjectKey: coverToken.objectKey,
-      aspectRatio: null,
+      aspectRatio: 1,
       createdAt: new Date().toISOString()
     })
   }, token);
