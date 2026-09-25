@@ -7,7 +7,7 @@ export async function GET() {
         apps: [],
         details: [
           {
-            appIDs: ["TEAMID.Manna.scrolls"],
+            appIDs: ["5R76FYRM7J.Manna.scrolls"],
             components: [
               { "/": "/user/*", comment: "Scrolls profile links" },
               { "/": "/scroll/*", comment: "Scrolls post links" },

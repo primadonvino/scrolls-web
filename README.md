@@ -112,7 +112,7 @@ Use the real Apple Team ID and bundle ID before enabling this:
     "apps": [],
     "details": [
       {
-        "appIDs": ["TEAMID.Manna.scrolls"],
+        "appIDs": ["5R76FYRM7J.Manna.scrolls"],
         "components": [
           { "/": "/user/*", "comment": "Scrolls profile links" },
           { "/": "/scroll/*", "comment": "Scrolls post links" }
