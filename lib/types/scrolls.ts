@@ -182,6 +182,9 @@ export type ScrollsCircleMessage = {
 
 export type ScrollsCircle = {
   id: string;
+  requestState?: "incoming" | "outgoing" | null;
+  unread?: boolean;
+  direct?: boolean;
   name?: string;
   avatarRef?: string | null;
   members?: ScrollsCircleMember[];

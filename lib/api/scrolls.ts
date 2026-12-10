@@ -121,9 +121,9 @@ export async function fetchMoments(userID?: string, token?: string) {
   return request<ScrollsMoment[]>(`/moments${qs ? `?${qs}` : ""}`, { cache: "no-store" }, token);
 }
 
-export async function searchUsers(query: string, token?: string) {
+export async function searchUsers(query: string, token?: string, signal?: AbortSignal) {
   const params = new URLSearchParams({ q: query, limit: "30" });
-  return request<ScrollsUser[]>(`/search/users?${params}`, { cache: "no-store" }, token);
+  return request<ScrollsUser[]>(`/search/users?${params}`, { cache: "no-store", signal }, token);
 }
 
 export async function searchPosts(query: string, token?: string) {
@@ -312,11 +312,11 @@ function isWrappedPostResponse(
   return "post" in value;
 }
 
-export async function fetchPost(postID: string, token?: string): Promise<ScrollsPost | null> {
+export async function fetchPost(postID: string, token?: string, signal?: AbortSignal): Promise<ScrollsPost | null> {
   const params = new URLSearchParams({ id: postID });
   const result = await request<{ post?: ScrollsPost | null } | ScrollsPost | null>(
     `/posts/by-id?${params}`,
-    { cache: "no-store" },
+    { cache: "no-store", signal },
     token
   );
   if (!result) return null;

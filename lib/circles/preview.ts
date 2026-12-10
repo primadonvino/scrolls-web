@@ -1,5 +1,5 @@
 import { normalizedAssetURL } from "@/lib/media/urls";
-import type { ScrollsCircleMessage } from "@/lib/types/scrolls";
+import type { ScrollsCircle, ScrollsCircleMessage, ScrollsUser } from "@/lib/types/scrolls";
 
 // Mirrors the iOS `CircleEncryption.decrypt` + `CirclesStore.previewText` for the
 // subset of messages that are actually readable on the web.
@@ -19,6 +19,8 @@ const VOICE_MARKER = "[CIRCLE_VOICE_BASE64]";
 export type CirclePreview =
   | { kind: "text"; text: string }
   | { kind: "voice" }
+  | { kind: "post" }
+  | { kind: "photo" }
   | { kind: "encrypted" }
   | { kind: "empty" };
 
@@ -38,8 +40,10 @@ export function isVoiceMessage(message: ScrollsCircleMessage): boolean {
 
 export function circlePreview(message?: ScrollsCircleMessage): CirclePreview {
   if (!message) return { kind: "empty" };
+  if (message.sharedPostID) return { kind: "post" };
   if (isVoiceMessage(message)) return { kind: "voice" };
   const text = readableText(message.encryptedText);
+  if (text?.trimStart().startsWith("[CIRCLE_PHOTO]")) return { kind: "photo" };
   if (text === null) return { kind: "encrypted" };
   const trimmed = text.trim();
   if (trimmed.length === 0) return { kind: "encrypted" };
@@ -109,9 +113,23 @@ export function circlePreviewLabel(message: ScrollsCircleMessage | undefined, se
       return "No messages yet";
     case "voice":
       return mine ? "You: 🎤 Voice message" : "🎤 Voice message";
+    case "post":
+      return mine ? "You shared a Scroll" : "Shared a Scroll";
+    case "photo":
+      return mine ? "You sent a photo" : "Photo message";
     case "encrypted":
       return "🔒 Encrypted message";
     case "text":
       return mine ? `You: ${preview.text}` : preview.text;
   }
+}
+
+export function memberName(user?: ScrollsUser): string {
+  return user?.displayName?.trim() || user?.display_name?.trim() || user?.username || "Someone";
+}
+
+export function circleTitle(circle: ScrollsCircle, viewerID: string): string {
+  const names = (circle.members ?? []).filter(({ user }) => user.id !== viewerID).map(({ user }) => memberName(user));
+  if ((circle.direct || circle.requestState) && names.length === 1) return names[0];
+  return circle.name?.trim() || names.join(", ") || "Circle";
 }
