@@ -1,20 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { use, useEffect, useState } from "react";
+import { type FormEvent, use, useCallback, useEffect, useRef, useState } from "react";
 import { Avatar } from "@/components/Avatar";
 import { SiteHeader } from "@/components/SiteHeader";
-import { fetchCircles } from "@/lib/api/scrolls";
+import { CircleWebError, type CircleCursor, type CircleThreadPage as ThreadPage, fetchCircleThread, sendCircleText } from "@/lib/circles/api";
+import { useLiveCircles } from "@/lib/circles/useLiveCircles";
 import { readFreshSession } from "@/lib/auth/session";
 import { circlePreview, circleVoiceDurationSeconds, circleVoiceURL } from "@/lib/circles/preview";
-import type { ScrollsCircle, ScrollsCircleMessage, ScrollsUser } from "@/lib/types/scrolls";
-
-type State =
-  | { status: "loading" }
-  | { status: "login" }
-  | { status: "error"; message: string }
-  | { status: "missing" }
-  | { status: "ready"; circle: ScrollsCircle };
+import type { AuthSession, ScrollsCircleMessage, ScrollsUser } from "@/lib/types/scrolls";
 
 function nameOf(user?: ScrollsUser): string {
   return user?.displayName ?? user?.display_name ?? user?.username ?? "Someone";
@@ -22,33 +16,10 @@ function nameOf(user?: ScrollsUser): string {
 
 export default function CircleThreadPage({ params }: { params: Promise<{ circleId: string }> }) {
   const { circleId } = use(params);
-  const [state, setState] = useState<State>({ status: "loading" });
-  const [selfId, setSelfId] = useState<string | undefined>();
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const session = await readFreshSession();
-      if (!session?.token || !session.user?.id) {
-        if (!cancelled) setState({ status: "login" });
-        return;
-      }
-      setSelfId(session.user.id);
-      try {
-        const circles = await fetchCircles(session.user.id, session.token);
-        const circle = (Array.isArray(circles) ? circles : []).find((c) => c.id === circleId);
-        if (cancelled) return;
-        setState(circle ? { status: "ready", circle } : { status: "missing" });
-      } catch (err) {
-        if (!cancelled) {
-          setState({ status: "error", message: err instanceof Error ? err.message : "Could not load this circle." });
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [circleId]);
+  const load = useCallback((session: AuthSession, signal: AbortSignal) => (
+    fetchCircleThread(session, circleId, signal)
+  ), [circleId]);
+  const { state, refresh } = useLiveCircles(load);
 
   return (
     <div>
@@ -66,30 +37,120 @@ export default function CircleThreadPage({ params }: { params: Promise<{ circleI
         ) : null}
 
         {state.status === "error" ? (
-          <p className="mt-6 rounded-2xl border border-red-400/30 bg-red-500/10 p-4 text-red-200">{state.message}</p>
+          <div className="mt-6 space-y-3">
+            <p className="rounded-2xl border border-red-400/30 bg-red-500/10 p-4 text-red-200">{state.message}</p>
+            <button type="button" onClick={refresh} className="rounded-full border border-white/15 px-4 py-2 text-sm font-bold">Try again</button>
+          </div>
         ) : null}
 
         {state.status === "missing" ? (
           <p className="mt-6 text-white/55">This circle isn&rsquo;t available on the web.</p>
         ) : null}
 
-        {state.status === "ready" ? <Thread circle={state.circle} selfId={selfId} /> : null}
+        {state.status === "ready" && state.data.circle.id === circleId ? (
+          <Thread key={state.viewerID + ":" + circleId} page={state.data} selfId={state.viewerID} onRefresh={refresh} />
+        ) : null}
       </section>
     </div>
   );
 }
 
-function Thread({ circle, selfId }: { circle: ScrollsCircle; selfId?: string }) {
+function Thread({ page, selfId, onRefresh }: { page: ThreadPage; selfId: string; onRefresh: () => void }) {
+  const { circle } = page;
+  const draftID = useRef<{ text: string; id: string } | null>(null);
+  const sending = useRef<AbortController | null>(null);
+  const openingHistory = useRef<AbortController | null>(null);
+  const latestMessage = useRef<HTMLDivElement>(null);
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
+  const [olderMessages, setOlderMessages] = useState<ScrollsCircleMessage[]>([]);
+  const [olderCursor, setOlderCursor] = useState<CircleCursor | null | undefined>(undefined);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const remaining = 320 - [...draft.trim()].length;
+  const next = olderCursor === undefined ? page.next : olderCursor;
+
   const others = (circle.members ?? []).filter((m) => m.user?.id !== selfId);
-  const title =
-    circle.name?.trim() ||
-    others.map((m) => nameOf(m.user)).filter(Boolean).join(", ") ||
-    "Circle";
-  const messages = [...(circle.messages ?? [])].sort((a, b) => {
-    const at = a.createdAt ? Date.parse(a.createdAt) : 0;
-    const bt = b.createdAt ? Date.parse(b.createdAt) : 0;
-    return at - bt;
-  });
+  const title = circle.name?.trim() || others.map((m) => nameOf(m.user)).filter(Boolean).join(", ") || "Circle";
+  const byID = new Map([...olderMessages, ...(circle.messages ?? [])].map((message) => [message.id, message]));
+  const now = Date.now();
+  const messages = [...byID.values()].filter((message) => !message.expiresAt || Date.parse(message.expiresAt) > now);
+  const lastMessageID = messages.at(-1)?.id;
+
+  useEffect(() => {
+    const marker = latestMessage.current;
+    if (marker && marker.getBoundingClientRect().top - window.innerHeight < 180) {
+      marker.scrollIntoView({ block: "end" });
+    }
+  }, [lastMessageID]);
+
+  useEffect(() => () => {
+    sending.current?.abort();
+    openingHistory.current?.abort();
+  }, []);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const text = draft.trim();
+    if (!text || remaining < 0 || sending.current) return;
+    if (draftID.current?.text !== text) draftID.current = { text, id: crypto.randomUUID() };
+    const active = new AbortController();
+    sending.current = active;
+    setBusy(true);
+    setSendError(null);
+    try {
+      const session = await readFreshSession();
+      if (active.signal.aborted) return;
+      if (!session?.token || session.user.id !== selfId) {
+        onRefresh();
+        return;
+      }
+      await sendCircleText(session, circle.id, draftID.current.id, text, active.signal);
+      if (active.signal.aborted) return;
+      draftID.current = null;
+      setDraft("");
+      onRefresh();
+    } catch (error) {
+      if (active.signal.aborted) return;
+      setSendError(error instanceof Error ? error.message : "Message couldn’t be sent. Try again.");
+      if (error instanceof CircleWebError && [401, 404].includes(error.status)) onRefresh();
+    } finally {
+      if (!active.signal.aborted) {
+        sending.current = null;
+        setBusy(false);
+      }
+    }
+  }
+
+  async function loadOlder() {
+    if (!next || openingHistory.current) return;
+    const active = new AbortController();
+    openingHistory.current = active;
+    setLoadingOlder(true);
+    setHistoryError(null);
+    try {
+      const session = await readFreshSession();
+      if (active.signal.aborted) return;
+      if (!session?.token || session.user.id !== selfId) {
+        onRefresh();
+        return;
+      }
+      const older = await fetchCircleThread(session, circle.id, active.signal, next);
+      if (active.signal.aborted) return;
+      setOlderMessages((current) => [...(older.circle.messages ?? []), ...current]);
+      setOlderCursor(older.next);
+    } catch (error) {
+      if (active.signal.aborted) return;
+      setHistoryError(error instanceof Error ? error.message : "Older messages couldn’t load.");
+      if (error instanceof CircleWebError && [401, 404].includes(error.status)) onRefresh();
+    } finally {
+      if (!active.signal.aborted) {
+        openingHistory.current = null;
+        setLoadingOlder(false);
+      }
+    }
+  }
 
   return (
     <div className="mt-3">
@@ -105,23 +166,47 @@ function Thread({ circle, selfId }: { circle: ScrollsCircle; selfId?: string }) 
         </div>
       </div>
 
-      {messages.length === 0 ? (
-        <p className="text-white/45">No messages yet.</p>
-      ) : (
-        <div className="space-y-3">
-          {messages.map((message) => (
-            <MessageBubble key={message.id} message={message} mine={Boolean(selfId && message.user?.id === selfId)} />
-          ))}
-        </div>
-      )}
+      {next ? (
+        <button type="button" onClick={loadOlder} disabled={loadingOlder} className="mb-4 block w-full rounded-full border border-white/15 px-4 py-2 text-sm font-bold text-white/75 disabled:opacity-50">
+          {loadingOlder ? "Loading…" : "Load earlier messages"}
+        </button>
+      ) : null}
+      {historyError ? <p role="alert" className="mb-4 text-sm text-red-300">{historyError}</p> : null}
+      {messages.length === 0 ? <p className="text-white/45">No messages yet.</p> : null}
+      <div role="log" aria-label="Conversation" className="space-y-3">
+        {messages.map((message) => (
+          <MessageBubble key={message.id} message={message} mine={message.user?.id === selfId} />
+        ))}
+      </div>
+      <div ref={latestMessage} />
 
-      <div className="fixed inset-x-0 bottom-0 border-t border-white/10 bg-scrolls-black/85 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-2xl items-center justify-between gap-3 px-5 py-4">
-          <p className="text-sm text-white/55">Replies happen in the Scrolls app.</p>
-          <a href="scrolls://circles" className="shrink-0 rounded-full bg-scrolls-blue px-4 py-2 text-sm font-black text-white">
-            Reply in app
-          </a>
-        </div>
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-white/10 bg-scrolls-black/90 backdrop-blur-xl">
+        <form onSubmit={submit} className="mx-auto max-w-2xl px-5 py-3">
+          {sendError ? <p role="alert" className="mb-2 text-sm text-red-300">{sendError}</p> : null}
+          <div className="flex items-end gap-2">
+            <textarea
+              aria-label="Message"
+              aria-describedby={remaining < 40 ? "circle-message-remaining" : undefined}
+              placeholder="Message…"
+              rows={2}
+              value={draft}
+              disabled={busy}
+              onChange={(event) => {
+                setDraft(event.currentTarget.value);
+                setSendError(null);
+              }}
+              className="min-w-0 flex-1 resize-none rounded-2xl border border-white/15 bg-white/[0.06] px-3 py-2 text-sm text-white placeholder:text-white/45 focus:border-scrolls-blue focus:outline-none"
+            />
+            <button type="submit" disabled={busy || !draft.trim() || remaining < 0} className="rounded-full bg-scrolls-blue px-4 py-2 text-sm font-black text-white disabled:opacity-45">
+              {busy ? "Sending…" : "Send"}
+            </button>
+          </div>
+          {remaining < 40 ? (
+            <p id="circle-message-remaining" className="mt-1 text-xs text-white/60">
+              {remaining < 0 ? "Message is too long." : remaining + " characters left"}
+            </p>
+          ) : null}
+        </form>
       </div>
     </div>
   );

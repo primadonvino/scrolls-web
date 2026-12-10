@@ -1,60 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
 import { Avatar } from "@/components/Avatar";
 import { SiteHeader } from "@/components/SiteHeader";
-import { fetchCircles } from "@/lib/api/scrolls";
-import { readFreshSession } from "@/lib/auth/session";
+import { fetchCircleInbox } from "@/lib/circles/api";
+import { useLiveCircles } from "@/lib/circles/useLiveCircles";
 import { circlePreviewLabel } from "@/lib/circles/preview";
 import type { ScrollsCircle } from "@/lib/types/scrolls";
 
-type State =
-  | { status: "loading" }
-  | { status: "login" }
-  | { status: "error"; message: string }
-  | { status: "ready"; circles: ScrollsCircle[] };
-
 export default function CirclesPage() {
-  const [state, setState] = useState<State>({ status: "loading" });
-  const [selfId, setSelfId] = useState<string | undefined>();
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const session = await readFreshSession();
-      if (!session?.token || !session.user?.id) {
-        if (!cancelled) setState({ status: "login" });
-        return;
-      }
-      setSelfId(session.user.id);
-      try {
-        const circles = await fetchCircles(session.user.id, session.token);
-        if (!cancelled) setState({ status: "ready", circles: Array.isArray(circles) ? circles : [] });
-      } catch (err) {
-        if (!cancelled) {
-          setState({ status: "error", message: err instanceof Error ? err.message : "Could not load circles." });
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const { state, refresh } = useLiveCircles(fetchCircleInbox);
 
   return (
     <div>
       <SiteHeader />
       <section className="mx-auto max-w-2xl px-5 pb-16">
-        <div className="mb-2">
+        <div className="mb-6">
           <p className="text-sm font-bold uppercase tracking-[0.22em] text-scrolls-gold">Messages</p>
           <h1 className="mt-2 text-4xl font-black">Circles</h1>
         </div>
-        <p className="mb-6 rounded-2xl border border-white/10 bg-white/[0.03] p-3 text-sm text-white/55">
-          🔒 Messages encrypted on a device can&rsquo;t be read on the web. Open a circle in the
-          Scrolls app to read and reply to those.
-        </p>
-
         {state.status === "loading" ? <p className="text-white/55">Loading circles…</p> : null}
 
         {state.status === "login" ? (
@@ -67,17 +31,20 @@ export default function CirclesPage() {
         ) : null}
 
         {state.status === "error" ? (
-          <p className="rounded-2xl border border-red-400/30 bg-red-500/10 p-4 text-red-200">{state.message}</p>
+          <div className="space-y-3">
+            <p className="rounded-2xl border border-red-400/30 bg-red-500/10 p-4 text-red-200">{state.message}</p>
+            <button type="button" onClick={refresh} className="rounded-full border border-white/15 px-4 py-2 text-sm font-bold">Try again</button>
+          </div>
         ) : null}
 
-        {state.status === "ready" && state.circles.length === 0 ? (
+        {state.status === "ready" && state.data.length === 0 ? (
           <p className="text-white/55">You&rsquo;re not in any circles yet.</p>
         ) : null}
 
-        {state.status === "ready" && state.circles.length > 0 ? (
+        {state.status === "ready" && state.data.length > 0 ? (
           <div className="space-y-2">
-            {state.circles.map((circle) => (
-              <CircleRow key={circle.id} circle={circle} selfId={selfId} />
+            {state.data.map((circle) => (
+              <CircleRow key={circle.id} circle={circle} selfId={state.viewerID} />
             ))}
           </div>
         ) : null}

@@ -10,7 +10,6 @@ import type {
   ProfileUpdate,
   ScrollsComment,
   ScrollsNotification,
-  ScrollsCircle,
   ScrollsMoment,
   ScrollsPost,
   ScrollsUser,
@@ -32,7 +31,7 @@ function endpoint(path: string) {
   return `${supabaseURL.replace(/\/$/, "")}/functions/v1${path}`;
 }
 
-async function request<T>(path: string, init: RequestInit = {}, token?: string): Promise<T> {
+export async function request<T>(path: string, init: RequestInit = {}, token?: string): Promise<T> {
   if (!anonKey) throw new Error("NEXT_PUBLIC_SUPABASE_ANON_KEY is missing.");
   const headers = new Headers(init.headers);
   headers.set("apikey", anonKey);
@@ -47,7 +46,7 @@ async function request<T>(path: string, init: RequestInit = {}, token?: string):
   const text = await response.text();
   const body = text ? JSON.parse(text) : null;
   if (!response.ok) {
-    throw new Error(body?.error ?? body?.message ?? `Scrolls request failed (${response.status}).`);
+    throw Object.assign(new Error(body?.error ?? body?.message ?? `Scrolls request failed (${response.status}).`), { status: response.status });
   }
   return body as T;
 }
@@ -120,14 +119,6 @@ export async function fetchMoments(userID?: string, token?: string) {
   if (userID) params.set("user_id", userID);
   const qs = params.toString();
   return request<ScrollsMoment[]>(`/moments${qs ? `?${qs}` : ""}`, { cache: "no-store" }, token);
-}
-
-/** The signed-in user's circles (GET /me/circles). Returns a plain array. */
-export async function fetchCircles(userID?: string, token?: string) {
-  const params = new URLSearchParams();
-  if (userID) params.set("user_id", userID);
-  const qs = params.toString();
-  return request<ScrollsCircle[]>(`/me/circles${qs ? `?${qs}` : ""}`, { cache: "no-store" }, token);
 }
 
 export async function searchUsers(query: string, token?: string) {

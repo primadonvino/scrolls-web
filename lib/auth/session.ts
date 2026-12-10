@@ -133,6 +133,8 @@ export function removeSavedAccount(userID: string) {
   }
 }
 
+const pendingRefreshes = new Map<string, Promise<AuthSession | null>>();
+
 export async function readFreshSession(): Promise<AuthSession | null> {
   const session = readSession();
   if (!session) return null;
@@ -144,19 +146,42 @@ export async function readFreshSession(): Promise<AuthSession | null> {
     return null;
   }
 
+  const key = session.user.id + ":" + session.token;
+  const pending = pendingRefreshes.get(key);
+  if (pending) return pending;
+  const request = refreshActiveSession(session, refreshToken);
+  pendingRefreshes.set(key, request);
   try {
-    const refreshed = await refreshAuthSession(refreshToken);
-    const merged: AuthSession = {
-      ...session,
-      ...refreshed,
-      refresh_token: refreshed.refresh_token ?? refreshed.refreshToken ?? refreshToken
-    };
-    writeSession(merged);
-    return merged;
+    return await request;
+  } finally {
+    pendingRefreshes.delete(key);
+  }
+}
+
+async function refreshActiveSession(session: AuthSession, refreshToken: string): Promise<AuthSession | null> {
+  let refreshed: AuthSession;
+  try {
+    refreshed = await refreshAuthSession(refreshToken);
   } catch {
+    const active = readSession();
+    if (active?.user.id !== session.user.id) return null;
+    if (active.token !== session.token) return active;
     clearSession();
     return null;
   }
+
+  const active = readSession();
+  if (active?.user.id !== session.user.id) return null;
+  if (active.token !== session.token) return active;
+  const merged: AuthSession = {
+    ...session,
+    ...refreshed,
+    // Managed profiles share the owner's token and keep their selected identity.
+    user: refreshed.user.id === session.user.id ? refreshed.user : session.user,
+    refresh_token: refreshed.refresh_token ?? refreshed.refreshToken ?? refreshToken
+  };
+  writeSession(merged);
+  return merged;
 }
 
 function storedAccountToSession(account: StoredAccountSession): AuthSession {

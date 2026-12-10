@@ -171,11 +171,13 @@ export type ScrollsCircleMember = {
 export type ScrollsCircleMessage = {
   id: string;
   user: ScrollsUser;
-  /** Device-local AES-GCM ciphertext — NOT decryptable on the web. */
+  /** Current text uses the plain: prefix. Legacy device-encrypted text may be unavailable. */
   encryptedText?: string;
   createdAt?: string;
   sharedPostID?: string | null;
   voiceObjectKey?: string | null;
+  voiceDurationSeconds?: number | null;
+  expiresAt?: string | null;
 };
 
 export type ScrollsCircle = {

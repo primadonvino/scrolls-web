@@ -4,13 +4,13 @@ import type { ScrollsCircleMessage } from "@/lib/types/scrolls";
 // Mirrors the iOS `CircleEncryption.decrypt` + `CirclesStore.previewText` for the
 // subset of messages that are actually readable on the web.
 //
-// Circle text from the main Scrolls app is AES-GCM sealed with a 256-bit root
+// Legacy Circle text from Scrolls used AES-GCM with a 256-bit root
 // key stored ONLY in the device Keychain (kSecAttrAccessibleWhenUnlockedThisDeviceOnly)
 // and never transmitted — so `v3:` / `v2:` / bare-base64 ciphertext can NEVER be
 // decrypted here. We do not attempt it (no fake plaintext).
 //
 // What IS readable on the web:
-//   - `plain:` bodies (standalone Circles app, moment replies) — iOS just strips the prefix.
+//   - `plain:` bodies from current Scrolls and Circles clients.
 //   - voice messages — the body marker holds an R2 URL, so we can label (and later play) them.
 
 const PLAIN_PREFIX = "plain:";
@@ -95,6 +95,7 @@ export function circleVoiceURL(message: ScrollsCircleMessage): string | null {
 }
 
 export function circleVoiceDurationSeconds(message: ScrollsCircleMessage): number | null {
+  if (typeof message.voiceDurationSeconds === "number") return message.voiceDurationSeconds;
   const payload = parseVoicePayload(message);
   return typeof payload?.durationSeconds === "number" ? payload.durationSeconds : null;
 }
