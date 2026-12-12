@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { ManageProfilePosts } from "@/components/profile/ManageProfilePosts";
 import { PostCard } from "@/components/post/PostCard";
-import { fetchAuthorPosts } from "@/lib/api/scrolls";
+import { fetchAuthorPostsPage } from "@/lib/api/scrolls";
 import { fetchAuthorRescrolls } from "@/lib/api/rescrolls";
-import { readFreshSession } from "@/lib/auth/session";
+import { readFreshSession, readSession } from "@/lib/auth/session";
 import { categoryLabel, POST_CATEGORY_MENU, postMatchesCategory, type PostCategory } from "@/lib/post/category";
 import type { ScrollsPost, ScrollsUser } from "@/lib/types/scrolls";
 
@@ -29,6 +31,10 @@ export function ProfilePosts({
   initialPosts: ScrollsPost[];
   pinnedPostId?: string;
 }) {
+  const router = useRouter();
+  const [viewerID, setViewerID] = useState<string>();
+  const [managing, setManaging] = useState(false);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [posts, setPosts] = useState<ScrollsPost[]>(initialPosts);
   const [rescrollPosts, setRescrollPosts] = useState<ScrollsPost[]>([]);
   const [tab, setTab] = useState<Tab>("scrolls");
@@ -38,6 +44,10 @@ export function ProfilePosts({
 
   useEffect(() => {
     let cancelled = false;
+    const updateViewer = () => setViewerID(readSession()?.user?.id?.toLowerCase());
+    updateViewer();
+    window.addEventListener("scrolls-session-changed", updateViewer);
+    window.addEventListener("storage", updateViewer);
     // Rescrolls have no server list endpoint — read them straight from the
     // public tables (works signed-out too).
     fetchAuthorRescrolls(profile).then((rescrolls) => {
@@ -50,8 +60,11 @@ export function ProfilePosts({
         return;
       }
       try {
-        const loaded = await fetchAuthorPosts(profile.id, session.token);
-        if (!cancelled && loaded.length) setPosts(loaded);
+        const loaded = await fetchAuthorPostsPage(profile.id, session.token);
+        if (!cancelled) {
+          setPosts(loaded.posts);
+          setNextCursor(loaded.nextCursor);
+        }
       } catch {
         // Keep whatever the server provided.
       } finally {
@@ -60,6 +73,8 @@ export function ProfilePosts({
     })();
     return () => {
       cancelled = true;
+      window.removeEventListener("scrolls-session-changed", updateViewer);
+      window.removeEventListener("storage", updateViewer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profile.id]);
@@ -79,6 +94,30 @@ export function ProfilePosts({
     target.closest("details")?.removeAttribute("open");
   }
 
+  const isOwner = viewerID === profile.id.toLowerCase();
+  const ownedPosts = [...new Map([...posts, ...rescrollPosts]
+    .filter((post) => (post.author ?? post.user)?.id?.toLowerCase() === viewerID)
+    .map((post) => [post.id, post])).values()];
+
+  async function loadOlder() {
+    const session = await readFreshSession();
+    if (!session?.token || session.user.id.toLowerCase() !== profile.id.toLowerCase() || !nextCursor) {
+      throw new Error("Sign in to load older posts");
+    }
+    const result = await fetchAuthorPostsPage(profile.id, session.token, nextCursor);
+    setPosts((existing) => [...new Map([...existing, ...result.posts].map((post) => [post.id, post])).values()]);
+    setNextCursor(result.nextCursor);
+  }
+
+  function removeFromProfile(deleted: Set<string>) {
+    setPosts((existing) => existing.filter((post) => !deleted.has(post.id)));
+    setRescrollPosts((existing) => existing.filter((post) => {
+      const origin = post.rescrollOrigin ?? post.rescroll_origin;
+      return !deleted.has(post.id) && (!origin || !deleted.has(origin.postID));
+    }));
+    router.refresh();
+  }
+
   return (
     <div className="mt-8">
       <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -96,6 +135,11 @@ export function ProfilePosts({
             {value === "rescrolls" && rescrolls.length ? ` ${rescrolls.length}` : ""}
           </button>
         ))}
+
+        {isOwner ? <button type="button" onClick={() => setManaging(true)}
+          className="rounded-full border border-white/12 px-4 py-2 text-sm font-bold text-white/80 hover:bg-white/10">
+          Manage posts
+        </button> : null}
 
         <details className="group relative ml-auto">
           <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-full border border-white/12 px-4 py-2 text-sm font-bold text-white/80 transition hover:bg-white/10">
@@ -151,6 +195,9 @@ export function ProfilePosts({
           </div>
         </details>
       </div>
+
+      {isOwner && managing ? <ManageProfilePosts ownerID={profile.id} posts={ownedPosts} hasMore={Boolean(nextCursor)}
+        onLoadMore={loadOlder} onDeleted={removeFromProfile} onClose={() => setManaging(false)} /> : null}
 
       {loading ? (
         <p className="text-white/50">Loading posts…</p>

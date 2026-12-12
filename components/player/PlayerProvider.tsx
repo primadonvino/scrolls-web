@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDown, ChevronUp, Music, Pause, Play, SkipBack, SkipForward, X } from "lucide-react";
-import { createContext, useCallback, useContext, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
 
 export type PlayerTrack = {
   /** Stable id so the bar/queue can highlight the active track. */
@@ -10,6 +10,7 @@ export type PlayerTrack = {
   subtitle?: string | null;
   artworkURL?: string | null;
   audioURL: string;
+  startTime?: number;
   lyrics?: string | null;
 };
 
@@ -51,6 +52,7 @@ function formatTime(seconds: number): string {
  */
 export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const pendingStartTime = useRef(0);
   const [queue, setQueue] = useState<PlayerTrack[]>([]);
   const [index, setIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -65,6 +67,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     const track = tracks[i];
     const audio = audioRef.current;
     if (!track || !audio) return;
+    pendingStartTime.current = track.startTime ?? 0;
     audio.src = track.audioURL;
     audio.play().catch(() => setIsPlaying(false));
   }
@@ -127,6 +130,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     const audio = audioRef.current;
     if (audio) {
       audio.pause();
+      pendingStartTime.current = 0;
       audio.removeAttribute("src");
       audio.load();
     }
@@ -148,9 +152,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   const pct = duration ? Math.min(100, (progress / duration) * 100) : 0;
   const hasQueue = queue.length > 1;
+  const context = useMemo(() => ({ current, isPlaying, play, playQueue, playNext, toggle, close, expand }),
+    [current, isPlaying, play, playQueue, playNext, toggle, close, expand]);
 
   return (
-    <PlayerContext.Provider value={{ current, isPlaying, play, playQueue, playNext, toggle, close, expand }}>
+    <PlayerContext.Provider value={context}>
       {children}
       {current ? <div aria-hidden className="h-20" /> : null}
 
@@ -160,7 +166,14 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         onPause={() => setIsPlaying(false)}
         onEnded={() => (index < queue.length - 1 ? goTo(index + 1) : setIsPlaying(false))}
         onTimeUpdate={(e) => setProgress(e.currentTarget.currentTime)}
-        onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
+        onLoadedMetadata={(e) => {
+          const audio = e.currentTarget;
+          if (pendingStartTime.current > 0 && pendingStartTime.current < audio.duration) {
+            audio.currentTime = pendingStartTime.current;
+          }
+          pendingStartTime.current = 0;
+          setDuration(audio.duration || 0);
+        }}
         className="hidden"
       />
 

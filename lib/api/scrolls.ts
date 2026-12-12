@@ -169,17 +169,25 @@ export async function reviewYokalRestaurantApplication(
   return result.application;
 }
 
-export async function fetchAuthorPosts(authorID: string, token?: string) {
-  // The backend matches author_id case-sensitively on a lowercased UUID
-  // (mirrors the iOS/Android clients); not lowercasing returns an empty list.
-  const params = new URLSearchParams({ author_id: authorID.toLowerCase(), limit: "40" });
-  const result = await request<{ posts?: ScrollsPost[]; items?: ScrollsPost[] } | ScrollsPost[]>(
-    `/posts/by-author?${params}`,
-    { cache: "no-store" },
+export async function fetchPostViews(postIDs: string[], viewPostIDs: string[], token?: string, accountID?: string) {
+  const result = await request<{ snapshots: { postID: string; stats: { views: number } }[] }>(
+    "/posts/stats",
+    { method: "POST", body: JSON.stringify({ postIDs, viewPostIDs, accountID }) },
     token
   );
-  if (Array.isArray(result)) return result;
-  return result.posts ?? result.items ?? [];
+  return result.snapshots;
+}
+
+export async function fetchAuthorPostsPage(authorID: string, token?: string, cursor?: string) {
+  const params = new URLSearchParams({ author_id: authorID.toLowerCase(), limit: "40" });
+  if (cursor) params.set("cursor", cursor);
+  const result = await request<FeedResponse | ScrollsPost[]>(`/posts/by-author?${params}`, { cache: "no-store" }, token);
+  if (Array.isArray(result)) return { posts: result, nextCursor: null };
+  return { posts: result.posts ?? result.items ?? [], nextCursor: result.nextCursor ?? result.next_cursor ?? null };
+}
+
+export async function fetchAuthorPosts(authorID: string, token?: string) {
+  return (await fetchAuthorPostsPage(authorID, token)).posts;
 }
 
 /**
@@ -978,6 +986,20 @@ export async function deletePost(postID: string, authorID: string, token: string
   return request<{ ok: boolean }>("/posts/delete", {
     method: "DELETE",
     body: JSON.stringify({ postID, authorID })
+  }, token);
+}
+
+export async function deleteRescroll(rescrollPostID: string, userID: string, token: string) {
+  return request<{ ok: boolean }>("/rescrolls/delete", {
+    method: "DELETE",
+    body: JSON.stringify({ rescrollPostID, userID })
+  }, token);
+}
+
+export async function deleteMusicPlaylist(playlistID: string, ownerID: string, token: string) {
+  return request<{ ok: boolean }>("/music-playlists", {
+    method: "DELETE",
+    body: JSON.stringify({ playlistID, ownerID })
   }, token);
 }
 

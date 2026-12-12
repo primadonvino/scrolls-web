@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { Eye } from "lucide-react";
 import { useRef, useState } from "react";
 import { Avatar } from "@/components/Avatar";
 import { FeaturedAudioSnippet } from "@/components/post/FeaturedAudioSnippet";
 import { MediaRenderer } from "@/components/media/MediaRenderer";
 import { AnglesPostPlayer } from "@/components/post/AnglesPostPlayer";
 import { PinPostFrame } from "@/components/post/PinPostFrame";
+import { isPodcastPin, PodcastPinPlayer } from "@/components/post/PodcastPinPlayer";
 import { ArticleCard } from "@/components/post/ArticleCard";
 import { MusicCard } from "@/components/post/MusicCard";
 import { PhotoCarousel } from "@/components/post/PhotoCarousel";
@@ -14,6 +16,7 @@ import { PostActions } from "@/components/post/PostActions";
 import { UserBadges } from "@/components/UserBadges";
 import { anglesPostID } from "@/lib/post/angles";
 import { parseLinkPin } from "@/lib/post/linkPin";
+import { usePostViews } from "@/lib/post/views";
 import { isArticlePost } from "@/lib/article/article";
 import { postMediaURL } from "@/lib/media/urls";
 import { PlaylistCard } from "@/components/post/PlaylistCard";
@@ -52,6 +55,7 @@ export function PostCard({
   const isPhoto = (post.mediaPreview?.type ?? post.type) === "photo";
   const displayCaption = playlistMeta ? null : strippedCaption(caption);
   const articleRef = useRef<HTMLElement>(null);
+  const views = usePostViews(rescroll?.postID ?? post.id, author?.id, articleRef);
   const carouselExtras = !isMusic && !isArticle ? photoCarouselURLs(post.caption) : [];
   const carouselImages = carouselExtras.length
     ? ([postMediaURL(post), ...carouselExtras].filter(Boolean) as string[])
@@ -88,6 +92,13 @@ export function PostCard({
           </div>
           <div className="truncate text-sm text-white/55">@{username}</div>
         </div>
+        {views !== null ? (
+          <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-white/55"
+            aria-label={`${views.toLocaleString()} views`} title={`${views.toLocaleString()} views`}>
+            <Eye size={15} aria-hidden />
+            {new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(views)}
+          </span>
+        ) : null}
       </Link>
       {featured ? (
         <Link
@@ -123,7 +134,9 @@ export function PostCard({
             <span aria-hidden className="text-white/55">↗</span>
           </a>
           {pin.text ? <p className="whitespace-pre-wrap break-words text-sm text-white/85">{pin.text}</p> : null}
-          <PinPostFrame url={pin.url} source={pin.source} />
+          {isPodcastPin(pin.url)
+            ? <PodcastPinPlayer key={pin.url} url={pin.url} postID={post.id} title={pin.text} />
+            : <PinPostFrame url={pin.url} source={pin.source} />}
         </div>
       ) : isCarousel ? (
         <PhotoCarousel images={carouselImages} alt={displayCaption ?? undefined} />

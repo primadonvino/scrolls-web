@@ -18,7 +18,7 @@ const SOURCES: Array<[string, string[]]> = [
   ["Twitch", ["twitch.tv"]],
   ["Vimeo", ["vimeo.com"]],
   ["Tumblr", ["tumblr.com"]],
-  ["Spotify", ["spotify.com", "spotify.link"]],
+  ["Spotify", ["spotify.com", "spotify.link", "spoti.fi"]],
   ["Apple Music", ["music.apple.com"]],
   ["SoundCloud", ["soundcloud.com"]]
 ];
