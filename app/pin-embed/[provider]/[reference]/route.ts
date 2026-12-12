@@ -6,10 +6,8 @@ function escapeHTML(text: string) {
 
 async function xPostMarkup(reference: string) {
   const url = `https://x.com/i/status/${reference}`;
-  const endpoint = new URL('https://publish.twitter.com/oembed');
-  endpoint.search = new URLSearchParams({
-    url: `https://twitter.com/i/status/${reference}`, omit_script: 'true', dnt: 'true'
-  }).toString();
+  const endpoint = new URL('https://publish.x.com/oembed');
+  endpoint.search = new URLSearchParams({ url, omit_script: 'true', dnt: 'true' }).toString();
   let quote = '';
   try {
     const response = await fetch(endpoint, {
@@ -30,7 +28,7 @@ async function xPostMarkup(reference: string) {
   } catch {
     // The widget can still load if the text preview is temporarily unavailable.
   }
-  return `<blockquote class="twitter-tweet" data-dnt="true">${quote}<a href="${url}" target="_blank" rel="noopener">View post on X</a></blockquote><script async src="https://platform.twitter.com/widgets.js"></script>`;
+  return `<div id="x-widget"></div><blockquote id="x-quote">${quote}<a href="${url}" target="_blank" rel="noopener">View post on X</a></blockquote><script async src="https://platform.twitter.com/widgets.js" onload="twttr.widgets.createTweet('${reference}', document.getElementById('x-widget'), {align:'center', dnt:true}).then(widget=>{if(widget)document.getElementById('x-quote').hidden=true;}).catch(()=>{});"></script>`;
 }
 
 async function renderProvider({ provider, reference }: PinEmbed) {
@@ -71,7 +69,7 @@ export async function GET(_request: Request, context: { params: Promise<{ provid
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Original post</title><style>
 html,body{margin:0;padding:0;background:transparent}main{width:100%;display:flow-root}blockquote{margin:0}main>iframe{display:block;margin:0 auto!important;width:100%!important;max-width:100%!important;min-width:0!important;border:0}.player{height:auto;aspect-ratio:16/9}.player.tiktok,.reel>.player.facebook{aspect-ratio:9/16;max-height:720px}
 /* Instagram's resizing messages may be unavailable in an isolated frame. Reserve room for the actual player in that case. */
-main.instagram>iframe{min-height:clamp(400px,calc(100vw + 145px),900px)!important;max-width:540px!important}main.reel>iframe{min-height:clamp(480px,calc(177.78vw + 95px),900px)!important}main.x blockquote:not(.twitter-tweet-rendered){box-sizing:border-box;min-height:100px;padding:16px;background:#fff;color:#0f1419;border:1px solid #d6dce1;border-radius:16px;font:15px system-ui;overflow-wrap:anywhere}main.x blockquote p{margin:0 0 12px;white-space:pre-wrap}main.x blockquote a{color:#1268a1}main.reddit blockquote{padding:16px;text-align:center;font:15px system-ui}main.reddit blockquote a{color:#ff6b42}
+main.instagram>iframe{min-height:clamp(400px,calc(100vw + 145px),900px)!important;max-width:540px!important}main.reel>iframe{min-height:clamp(480px,calc(177.78vw + 95px),900px)!important}#x-widget:empty{display:none}#x-widget iframe{max-width:100%!important}main.x blockquote{box-sizing:border-box;min-height:100px;padding:16px;background:#fff;color:#0f1419;border:1px solid #d6dce1;border-radius:16px;font:15px system-ui;overflow-wrap:anywhere}main.x blockquote p{margin:0 0 12px;white-space:pre-wrap}main.x blockquote a{color:#1268a1}main.reddit blockquote{padding:16px;text-align:center;font:15px system-ui}main.reddit blockquote a{color:#ff6b42}
 </style></head><body><main id="pin-post" class="${layout}">${content.body}</main><script>
 const post=document.getElementById('pin-post');
 const sendSize=()=>{const height=Math.ceil(post.getBoundingClientRect().height);if(height>=100 && window.parent!==window)window.parent.postMessage({type:'scrolls-pin-height',height},'*');};
