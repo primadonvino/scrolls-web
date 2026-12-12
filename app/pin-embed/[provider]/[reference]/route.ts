@@ -7,7 +7,9 @@ function escapeHTML(text: string) {
 async function xPostMarkup(reference: string) {
   const url = `https://x.com/i/status/${reference}`;
   const endpoint = new URL('https://publish.twitter.com/oembed');
-  endpoint.search = new URLSearchParams({ url, omit_script: 'true', dnt: 'true' }).toString();
+  endpoint.search = new URLSearchParams({
+    url: `https://twitter.com/i/status/${reference}`, omit_script: 'true', dnt: 'true'
+  }).toString();
   let quote = '';
   try {
     const response = await fetch(endpoint, {
