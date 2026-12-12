@@ -5,11 +5,15 @@ import { useRef, useState } from "react";
 import { Avatar } from "@/components/Avatar";
 import { FeaturedAudioSnippet } from "@/components/post/FeaturedAudioSnippet";
 import { MediaRenderer } from "@/components/media/MediaRenderer";
+import { AnglesPostPlayer } from "@/components/post/AnglesPostPlayer";
+import { PinPostFrame } from "@/components/post/PinPostFrame";
 import { ArticleCard } from "@/components/post/ArticleCard";
 import { MusicCard } from "@/components/post/MusicCard";
 import { PhotoCarousel } from "@/components/post/PhotoCarousel";
 import { PostActions } from "@/components/post/PostActions";
 import { UserBadges } from "@/components/UserBadges";
+import { anglesPostID } from "@/lib/post/angles";
+import { parseLinkPin } from "@/lib/post/linkPin";
 import { isArticlePost } from "@/lib/article/article";
 import { postMediaURL } from "@/lib/media/urls";
 import { PlaylistCard } from "@/components/post/PlaylistCard";
@@ -39,7 +43,9 @@ export function PostCard({
   const [caption, setCaption] = useState(post.caption ?? "");
   const isMusic = isMusicOrPodcast(post);
   const isArticle = !isMusic && isArticlePost(post);
-  const isVideo = !isMusic && !isArticle && (post.mediaPreview?.type ?? post.type) === "video";
+  const anglesID = anglesPostID(post);
+  const pin = !isMusic && !isArticle ? parseLinkPin(post) : null;
+  const isVideo = !isMusic && !isArticle && (anglesID !== null || (post.mediaPreview?.type ?? post.type) === "video");
   const videoLabel = isVideo ? videoCategoryLabel(parseVideoCategory(post.caption)) : null;
   const playlistMeta = parsePlaylistPost(post.caption);
   const featured = !isMusic && !isArticle && !playlistMeta ? parseFeaturedMusic(post.caption) : null;
@@ -102,6 +108,23 @@ export function PostCard({
         <MusicCard post={post} />
       ) : isArticle ? (
         <ArticleCard post={post} />
+      ) : anglesID ? (
+        <AnglesPostPlayer key={anglesID} postID={anglesID} />
+      ) : pin ? (
+        <div className="space-y-2.5">
+          <a
+            href={pin.url}
+            aria-label={`Open Pin on ${pin.source}`}
+            className="inline-flex min-h-9 max-w-full items-center gap-2 rounded-full border border-white/10 bg-white/[0.05] px-3 text-xs font-semibold text-white/85 transition hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-scrolls-blue"
+          >
+            <span className="text-scrolls-blue">Pin</span>
+            <span aria-hidden className="text-white/35">·</span>
+            <span className="truncate">{pin.source}</span>
+            <span aria-hidden className="text-white/55">↗</span>
+          </a>
+          {pin.text ? <p className="whitespace-pre-wrap break-words text-sm text-white/85">{pin.text}</p> : null}
+          <PinPostFrame url={pin.url} source={pin.source} />
+        </div>
       ) : isCarousel ? (
         <PhotoCarousel images={carouselImages} alt={displayCaption ?? undefined} />
       ) : (
@@ -114,7 +137,7 @@ export function PostCard({
           {videoLabel}
         </span>
       ) : null}
-      {!isMusic && !isArticle && displayCaption ? (
+      {!pin && !isMusic && !isArticle && displayCaption ? (
         <p className="mt-4 whitespace-pre-wrap text-sm leading-relaxed text-white/85">{displayCaption}</p>
       ) : null}
       </div>

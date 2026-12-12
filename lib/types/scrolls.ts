@@ -99,6 +99,8 @@ export type ProfileUpdate = {
 
 export type ScrollsPost = {
   id: UUID;
+  anglesPostID?: string;
+  angles_post_id?: string;
   type: "text" | "photo" | "video" | "audio" | "article" | "rescroll" | string;
   caption?: string | null;
   textBody?: string | null;

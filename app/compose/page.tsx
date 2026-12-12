@@ -14,10 +14,11 @@ import { canPostCarousel, hasSubscriberBenefits, videoPolicy } from "@/lib/accou
 import { FeaturedMusicSelector } from "@/components/compose/FeaturedMusicPicker";
 import { buildFeaturedMusicCaption, type FeaturedMusicLink } from "@/lib/music/featured";
 import { buildCarouselCaption, CAROUSEL_MAX_EXTRAS } from "@/lib/post/carousel";
+import { parsePinURL } from "@/lib/post/linkPin";
 import { readFreshSession, readSession } from "@/lib/auth/session";
 import type { AuthSession } from "@/lib/types/scrolls";
 
-type Mode = "text" | "photo" | "video" | "music" | "podcast" | "article";
+type Mode = "text" | "pin" | "photo" | "video" | "music" | "podcast" | "article";
 
 const MAX_TEXT = 2000;
 const MAX_CAPTION = 220;
@@ -42,6 +43,10 @@ export default function ComposePage() {
   const [session, setSession] = useState<AuthSession | null>(() => readSession());
   const [mode, setMode] = useState<Mode>("text");
   const [body, setBody] = useState("");
+  const [pinURL, setPinURL] = useState("");
+  const [pinCaption, setPinCaption] = useState("");
+  const pinAttempt = useRef<{ key: string; id: string } | null>(null);
+  const pin = mode === "pin" ? parsePinURL(pinURL) : null;
   const [caption, setCaption] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [previewURL, setPreviewURL] = useState<string | null>(null);
@@ -185,7 +190,13 @@ export default function ComposePage() {
     setError(null);
     setProgress(0);
     try {
-      if (mode === "text") {
+      if (mode === "pin") {
+        if (!pin) return;
+        const text = pinCaption.trim() || pin.url;
+        const key = JSON.stringify([fresh.user.id, pin.url, text]);
+        if (pinAttempt.current?.key !== key) pinAttempt.current = { key, id: crypto.randomUUID() };
+        await createTextPost(fresh.user.id, text, fresh.token, { id: pinAttempt.current.id, websiteURL: pin.url });
+      } else if (mode === "text") {
         const trimmed = body.trim();
         if (!trimmed) return;
         await createTextPost(fresh.user.id, trimmed, fresh.token);
@@ -235,6 +246,7 @@ export default function ComposePage() {
 
   const canPost = (() => {
     if (busy || !user) return false;
+    if (mode === "pin") return pin !== null;
     if (mode === "text") return body.trim().length > 0;
     return Boolean(file);
   })();
@@ -270,7 +282,7 @@ export default function ComposePage() {
             </div>
 
             <div className="mt-4 flex flex-wrap gap-2">
-              {(["text", "photo", "video", "music", "podcast", "article"] as Mode[]).map((value) => (
+              {(["text", "pin", "photo", "video", "music", "podcast", "article"] as Mode[]).map((value) => (
                 <button
                   key={value}
                   type="button"
@@ -302,7 +314,32 @@ export default function ComposePage() {
               <ArticleComposer onPosted={() => router.push("/feed")} />
             ) : (
             <form onSubmit={publish}>
-            {mode === "text" ? (
+            {mode === "pin" ? (
+              <div className="mt-4 space-y-3">
+                <label className="block text-sm font-bold">
+                  Link URL
+                  <input
+                    type="url"
+                    value={pinURL}
+                    onChange={(event) => setPinURL(event.target.value)}
+                    placeholder="https://…"
+                    maxLength={4096}
+                    className="mt-2 w-full rounded-2xl border border-white/10 bg-black px-4 py-3 text-white"
+                  />
+                </label>
+                {pin ? <p className="text-sm text-white/60">Source · {pin.source}</p> : null}
+                <label className="block text-sm font-bold">
+                  Caption (optional)
+                  <textarea
+                    value={pinCaption}
+                    onChange={(event) => setPinCaption(event.target.value)}
+                    maxLength={500}
+                    rows={3}
+                    className="mt-2 w-full rounded-2xl border border-white/10 bg-black px-4 py-3 text-white"
+                  />
+                </label>
+              </div>
+            ) : mode === "text" ? (
               <>
                 <textarea
                   value={body}
@@ -443,7 +480,7 @@ export default function ComposePage() {
                 disabled={!canPost}
                 className="rounded-full bg-scrolls-blue px-6 py-3 text-sm font-black text-white transition disabled:cursor-not-allowed disabled:opacity-40"
               >
-                {busy ? (mode === "text" ? "Posting..." : "Uploading...") : "Post scroll"}
+                {busy ? ((mode === "text" || mode === "pin") ? "Posting..." : "Uploading...") : "Post scroll"}
               </button>
             </div>
             {busy && (mode === "photo" || mode === "video") ? <UploadProgressBar value={progress} /> : null}

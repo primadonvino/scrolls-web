@@ -323,16 +323,16 @@ export async function fetchPost(postID: string, token?: string, signal?: AbortSi
   return isWrappedPostResponse(result) ? result.post ?? null : result;
 }
 
-export async function createTextPost(authorID: string, textBody: string, token: string) {
+export async function createTextPost(authorID: string, textBody: string, token: string, options?: { id: string; websiteURL: string }) {
   return request<CreatePostResponse>("/posts", {
     method: "POST",
     body: JSON.stringify({
-      id: crypto.randomUUID(),
+      id: options?.id ?? crypto.randomUUID(),
       authorID,
       user_id: authorID,
       type: "text",
       caption: null,
-      websiteURL: null,
+      websiteURL: options?.websiteURL ?? null,
       locationCity: null,
       textBody,
       assetProvider: null,
@@ -1083,4 +1083,22 @@ export async function uploadAvatar(
     objectKey: uploadToken.objectKey,
     publicURL
   };
+}
+
+export type AnglesPlaybackTrack = {
+  index: number;
+  camera?: string;
+  user: Pick<ScrollsUser, "username">;
+  video: string;
+  thumbnail: string;
+  offsetMS: number;
+  rate: number;
+};
+
+export async function fetchAnglesPlayback(postID: string, session: AuthSession | null, signal: AbortSignal) {
+  return request<{ durationMS: number; tracks: AnglesPlaybackTrack[] }>("/angles", {
+    method: "POST",
+    body: JSON.stringify({ action: "play", postID, accountID: session?.user.id }),
+    signal
+  }, session?.token);
 }
