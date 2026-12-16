@@ -89,5 +89,5 @@ export function destinationUrl(site: Site, query: string): string {
   const q = query.trim();
   if (!q) return site.home;
   const handle = /^@([\w.]{1,64})$/.exec(q)?.[1];
-  return handle ? site.profile(handle) : site.search(q);
+  return handle && handle !== "." && handle !== ".." ? site.profile(handle) : site.search(q);
 }

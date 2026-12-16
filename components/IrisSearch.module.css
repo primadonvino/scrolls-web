@@ -1,0 +1,108 @@
+.panel,
+.chips {
+  --iris: #b3a5ff;
+  --soft: #2a2548;
+}
+:global([data-theme="light"]) .panel,
+:global([data-theme="light"]) .chips {
+  --iris: #6247c7;
+  --soft: #efebfd;
+}
+.field {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 4px 10px 4px 20px;
+  min-height: 54px;
+  background: rgb(var(--c-panel));
+  border: 1px solid rgb(var(--c-white) / 0.15);
+  border-radius: 40px;
+  box-shadow: 0 3px 12px #0001;
+}
+.field:focus-within {
+  border-color: var(--iris);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--iris) 14%, transparent);
+}
+.wordmark {
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  background: linear-gradient(120deg, #6e56cf, #b86bff 45%, #ff7ab8);
+  background-clip: text;
+  color: transparent;
+}
+.action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--iris);
+}
+.action[aria-disabled="true"] {
+  color: rgb(var(--c-white) / 0.5);
+}
+.action[href]:hover {
+  text-decoration: underline;
+}
+.chips,
+.shortcuts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 5px 3px;
+  margin-inline: -3px;
+}
+.chips::-webkit-scrollbar,
+.shortcuts::-webkit-scrollbar {
+  display: none;
+}
+.chips button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  padding: 8px 13px;
+  border-radius: 40px;
+  font-size: 14px;
+  line-height: 20px;
+  color: rgb(var(--c-white) / 0.78);
+  border: 1px solid rgb(var(--c-white) / 0.16);
+}
+.chips button:hover,
+.shortcuts a:hover {
+  background: rgb(var(--c-white) / 0.06);
+}
+.chips button[aria-pressed="true"] {
+  color: var(--iris);
+  background: var(--soft);
+  border-color: var(--iris);
+  font-weight: 600;
+}
+.shortcuts {
+  justify-content: space-between;
+  margin-block: 6px 12px;
+}
+.shortcuts a {
+  display: grid;
+  flex: 1 0 56px;
+  justify-items: center;
+  gap: 6px;
+  padding: 7px 3px;
+  border-radius: 14px;
+  color: rgb(var(--c-white) / 0.72);
+  font-size: 12px;
+}
+.shortcuts span {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgb(var(--c-white) / 0.15);
+  font-size: 18px;
+  font-weight: 700;
+}

@@ -126,9 +126,9 @@ export async function searchUsers(query: string, token?: string, signal?: AbortS
   return request<ScrollsUser[]>(`/search/users?${params}`, { cache: "no-store", signal }, token);
 }
 
-export async function searchPosts(query: string, token?: string) {
+export async function searchPosts(query: string, token?: string, signal?: AbortSignal) {
   const params = new URLSearchParams({ q: query, limit: "24" });
-  const result = await request<SearchPostsResponse>(`/search/posts?${params}`, { cache: "no-store" }, token);
+  const result = await request<SearchPostsResponse>(`/search/posts?${params}`, { cache: "no-store", signal }, token);
   return {
     relevant: result.relevant ?? [],
     recent: result.recent ?? []
@@ -1109,6 +1109,7 @@ export async function uploadAvatar(
 }
 
 export type AnglesPlaybackTrack = {
+  hasAudio?: boolean;
   index: number;
   camera?: string;
   user: Pick<ScrollsUser, "username">;

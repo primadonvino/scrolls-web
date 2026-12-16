@@ -1,151 +1,458 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Play } from "lucide-react";
+import { Check, Ellipsis, LoaderCircle, Maximize2, Minimize2, Play, Volume2, VolumeX } from "lucide-react";
 import { fetchAnglesPlayback } from "@/lib/api/scrolls";
 import { readFreshSession, readSession } from "@/lib/auth/session";
+import { AnglesTransport, type PlaybackState } from "@/lib/post/anglesTransport";
+import { claimSnippet, releaseSnippet } from "@/lib/audio/snippetCoordinator";
+import { usePlayer } from "@/components/player/PlayerProvider";
+import styles from "./AnglesPostPlayer.module.css";
 
 type Playback = Awaited<ReturnType<typeof fetchAnglesPlayback>>;
 
+const clock = (s: number) => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+
 export function AnglesPostPlayer({ postID }: { postID: string }) {
-  const [playback, setPlayback] = useState<Playback>();
-  const [selected, setSelected] = useState(0);
-  const [loading, setLoading] = useState(false);
-  const [unavailable, setUnavailable] = useState(false);
-  const video = useRef<HTMLVideoElement>(null);
-  const pending = useRef<AbortController | null>(null);
-  const position = useRef(0);
-  const shouldPlay = useRef(true);
-  const track = playback?.tracks[selected];
-  const caption = playback?.videoCaption;
-  const duration = (playback?.durationMS ?? 0) / 1000;
-  const start = (track?.offsetMS ?? 0) / 1000;
-  const rate = track?.rate ?? 1;
-  const end = start + duration * rate;
+  const box = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(false);
+  const [reply, setReply] = useState<Playback>();
+  const [failed, setFailed] = useState(false);
+  const [revision, refresh] = useState(0);
 
   useEffect(() => {
+    const node = box.current!;
     let viewer = readSession()?.user.id;
     function accountChanged() {
       const next = readSession()?.user.id;
-      if (viewer === next) return;
-      viewer = next;
-      pending.current?.abort();
-      pending.current = null;
-      video.current?.pause();
-      setPlayback(undefined);
-      setSelected(0);
-      setLoading(false);
-      setUnavailable(false);
-      position.current = 0;
-      shouldPlay.current = true;
+      if (next !== viewer) {
+        viewer = next;
+        setReply(undefined);
+        refresh((n) => n + 1);
+      }
     }
+    let observer: IntersectionObserver | undefined;
+    if ("IntersectionObserver" in window) {
+      observer = new IntersectionObserver(([entry]) => setNear(entry.isIntersecting), {
+        rootMargin: "400px 0px",
+      });
+      observer.observe(node);
+    } else setNear(true);
     window.addEventListener("scrolls-session-changed", accountChanged);
     window.addEventListener("storage", accountChanged);
     return () => {
-      pending.current?.abort();
+      observer?.disconnect();
       window.removeEventListener("scrolls-session-changed", accountChanged);
       window.removeEventListener("storage", accountChanged);
     };
   }, []);
 
-  async function load() {
-    if (pending.current) return;
-    const request = new AbortController();
-    pending.current = request;
-    setLoading(true);
-    setUnavailable(false);
+  useEffect(() => {
+    // Drop offscreen media and short-lived playback links instead of keeping
+    // two decoders alive for every post in a long feed.
+    if (!near) {
+      setReply(undefined);
+      return;
+    }
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    let disposed = false;
+    setFailed(false);
+    async function load() {
+      try {
+        const session = await readFreshSession();
+        if (signal.aborted) throw new Error();
+        const data = await fetchAnglesPlayback(postID, session, signal);
+        if (
+          !(data.durationMS > 0) ||
+          !data.tracks?.length ||
+          data.tracks.some((t) => !t.video || !Number.isFinite(t.offsetMS) || !(t.rate > 0))
+        )
+          throw new Error();
+        if (!disposed) setReply(data);
+      } catch {
+        if (!disposed) setFailed(true);
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+    void load();
+    return () => {
+      disposed = true;
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [near, postID, revision]);
+
+  function retry() {
+    setReply(undefined);
+    setFailed(false);
+    refresh((n) => n + 1);
+  }
+  return (
+    <div ref={box} className={styles.frame}>
+      {reply ? (
+        <Stage playback={reply} retry={retry} />
+      ) : failed ? (
+        <div className={styles.message} role="status">
+          Video unavailable
+          <button type="button" onClick={retry}>
+            Retry
+          </button>
+        </div>
+      ) : (
+        <LoaderCircle aria-label="Loading Angles video" className="animate-spin" />
+      )}
+    </div>
+  );
+}
+
+function Stage({ playback, retry }: { playback: Playback; retry: () => void }) {
+  const { tracks, videoCaption: caption } = playback;
+  const duration = playback.durationMS / 1000;
+  const stage = useRef<HTMLDivElement>(null);
+  const transport = useRef<AnglesTransport | null>(null);
+  const [state, setState] = useState<PlaybackState>("paused");
+  const [time, setTime] = useState(0);
+  const [scrub, setScrub] = useState<number | null>(null);
+  const resumeAfterDrag = useRef(false);
+  const [selected, select] = useState(0);
+  const [split, setSplit] = useState(false);
+  const [locked, lock] = useState(true);
+  const [audio, setAudio] = useState(
+    Math.max(
+      0,
+      tracks.findIndex((t) => t.hasAudio !== false),
+    ),
+  );
+  const [muted, mute] = useState(false);
+  const [expanded, expand] = useState(false);
+  const [menu, options] = useState(false);
+  const [showBar, show] = useState(true);
+  const touch = useRef<[number, number] | null>(null);
+  const swiped = useRef(false);
+  const player = usePlayer();
+  const active = state === "playing" || state === "buffering";
+  const multi = tracks.length > 1;
+  const audible = tracks.some((t) => t.hasAudio !== false);
+  const label = (index: number) =>
+    tracks[index].camera ||
+    (tracks[index].user?.username ? "@" + tracks[index].user.username : "Angle " + (index + 1));
+
+  useEffect(() => {
+    const root = stage.current!;
+    const controller = new AnglesTransport(
+      Array.from(root.querySelectorAll("video")),
+      tracks,
+      duration,
+      (status, elapsed) => {
+        setTime(elapsed);
+        setState(status);
+        if (status !== "playing" && status !== "buffering") releaseSnippet(pause);
+      },
+    );
+    transport.current = controller;
+    function visibility() {
+      if (document.hidden) controller.pause();
+    }
+    function screenChange() {
+      expand(document.fullscreenElement === root);
+    }
+    const observer =
+      typeof IntersectionObserver === "undefined"
+        ? null
+        : new IntersectionObserver(([entry]) => {
+            if (!entry.isIntersecting) controller.pause();
+          });
+    observer?.observe(root);
+    document.addEventListener("visibilitychange", visibility);
+    document.addEventListener("fullscreenchange", screenChange);
+    return () => {
+      releaseSnippet(pause);
+      observer?.disconnect();
+      controller.dispose();
+      transport.current = null;
+      document.removeEventListener("visibilitychange", visibility);
+      document.removeEventListener("fullscreenchange", screenChange);
+    };
+  }, [tracks, duration]);
+
+  // The shared audio coordinator needs a stable callback across renders.
+  const pause = useRef(() => transport.current?.pause()).current;
+
+  useEffect(() => {
+    if (!expanded) return;
+    const old = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !document.fullscreenElement) expand(false);
+    };
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.body.style.overflow = old;
+      document.removeEventListener("keydown", escape);
+    };
+  }, [expanded]);
+
+  useEffect(() => {
+    if (!showBar || state !== "playing" || menu || scrub !== null) return;
+    const timer = setTimeout(() => show(false), 3000);
+    return () => clearTimeout(timer);
+  }, [state, showBar, menu, scrub]);
+
+  function play() {
+    if (player.isPlaying) player.toggle();
+    claimSnippet(pause);
+    transport.current?.play();
+    show(true);
+  }
+  function switchTo(i: number) {
+    select(i);
+    setSplit(false);
+    options(false);
+    show(true);
+    if (!locked && tracks[i].hasAudio !== false) chooseAudio(i, muted);
+  }
+  function chooseAudio(i: number, silent: boolean) {
+    transport.current?.sound(i, silent);
+    setAudio(i);
+    mute(silent);
+    options(false);
+  }
+  async function fullscreen() {
+    options(false);
+    show(true);
+    if (document.fullscreenElement === stage.current) {
+      await document.exitFullscreen();
+      return;
+    }
+    if (expanded) {
+      expand(false);
+      return;
+    }
     try {
-      const session = await readFreshSession();
-      if (request.signal.aborted) return;
-      const reply = await fetchAnglesPlayback(postID, session, request.signal);
-      if (request.signal.aborted) return;
-      if (!(reply.durationMS > 0) || reply.tracks?.length !== 2 || reply.tracks.some((item) => !(item.rate > 0))) {
-        throw new Error("Angles playback is unavailable.");
-      }
-      setPlayback(reply);
+      if (!stage.current?.requestFullscreen || !document.fullscreenEnabled) throw new Error();
+      await stage.current.requestFullscreen();
     } catch {
-      if (!request.signal.aborted) setUnavailable(true);
-    } finally {
-      if (pending.current === request) {
-        pending.current = null;
-        setLoading(false);
-      }
+      expand(true);
     }
   }
 
-  function selectAngle(index: number) {
-    if (index === selected || !video.current) return;
-    const current = video.current;
-    position.current = Math.min(duration, Math.max(0, (current.currentTime - start) / rate));
-    shouldPlay.current = !current.paused;
-    current.pause();
-    setSelected(index);
-  }
-
-  if (loading || !track || unavailable) {
-    return (
-      <div className="grid min-h-32 place-items-center gap-2 rounded-2xl bg-black/30 p-4 text-center">
-        {unavailable ? <p role="status" className="text-sm text-white/75">This Angles video couldn’t load.</p> : null}
-        <button type="button" onClick={load} disabled={loading}
-          className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white/10 px-4 text-sm font-semibold hover:bg-white/15 disabled:opacity-60">
-          <Play size={16} aria-hidden />
-          {loading ? "Loading Angles…" : unavailable ? "Retry Angles" : "Play Angles"}
-        </button>
-      </div>
-    );
-  }
-
+  const value = scrub ?? time;
   return (
-    <div className="space-y-2">
-      <div className="relative overflow-hidden rounded-2xl" style={{ containerType: "inline-size" }}>
-      <video
-        key={track.video}
-        ref={video}
-        src={track.video}
-        poster={track.thumbnail}
-        className="max-h-[70vh] w-full rounded-2xl bg-black object-contain"
-        aria-label={`Angle ${selected + 1}`}
-        playsInline
-        controls
-        preload="metadata"
-        onLoadedMetadata={({ currentTarget: element }) => {
-          element.playbackRate = rate;
-          element.currentTime = start + position.current * rate;
-          if (shouldPlay.current) void element.play().catch(() => {});
-        }}
-        onSeeking={({ currentTarget: element }) => {
-          if (element.currentTime < start) element.currentTime = start;
-          if (element.currentTime > end) element.currentTime = end;
-        }}
-        onTimeUpdate={({ currentTarget: element }) => {
-          if (element.currentTime >= end && !element.paused) {
-            element.pause();
-            element.currentTime = start;
-          }
-        }}
-        onError={() => setUnavailable(true)}
-      />
-      {caption?.text && (
-        <div className="pointer-events-none absolute inset-x-1.5 bottom-11 top-[52px]">
-          <span className="absolute w-max max-w-full whitespace-pre-wrap break-words rounded-xl bg-black/60 px-[3cqw] py-[1.6cqw] text-center font-semibold leading-tight text-white"
-            style={{
-              left: `${caption.x * 100}%`, top: `${caption.y * 100}%`,
-              transform: `translate(${-caption.x * 100}%, ${-caption.y * 100}%)`,
-              fontSize: `min(${5.4 * caption.scale}cqw, 5vh)`, overflowWrap: "anywhere",
-            }}>
-            {caption.text}
-          </span>
+    <div
+      ref={stage}
+      data-expanded={expanded}
+      className={styles.stage}
+      onMouseMove={() => show(true)}
+      onFocus={() => show(true)}
+    >
+      <div className={styles.picture} data-split={split}>
+        {tracks.map((t, i) => (
+          <video
+            key={t.index}
+            src={t.video}
+            poster={t.thumbnail}
+            aria-label={"Angle " + (i + 1)}
+            playsInline
+            preload="none"
+            disablePictureInPicture
+            style={{ opacity: split || selected === i ? 1 : 0 }}
+            onLoadedMetadata={() => transport.current?.loaded(i)}
+            onEnded={() => transport.current?.ended()}
+            onError={() => transport.current?.fail()}
+          />
+        ))}
+        {caption?.text && (
+          <div className={styles.caption}>
+            <span
+              style={{
+                left: caption.x * 100 + "%",
+                top: caption.y * 100 + "%",
+                transform: "translate(" + -caption.x * 100 + "%," + -caption.y * 100 + "%)",
+                fontSize: "min(" + 5.4 * caption.scale + "cqw, 5vh)",
+              }}
+            >
+              {caption.text}
+            </span>
+          </div>
+        )}
+      </div>
+      {state === "failed" ? (
+        <div role="status" className={styles.message}>
+          An angle couldn’t load.
+          <button type="button" onClick={retry}>
+            Retry
+          </button>
+        </div>
+      ) : (
+        <button
+          className={styles.surface}
+          type="button"
+          aria-label={active ? "Pause video" : "Play video"}
+          onPointerDown={(e) => {
+            touch.current = [e.clientX, e.clientY];
+            swiped.current = false;
+            e.currentTarget.setPointerCapture(e.pointerId);
+          }}
+          onPointerCancel={() => (touch.current = null)}
+          onPointerUp={(e) => {
+            if (!touch.current || !multi) return;
+            const dx = e.clientX - touch.current[0],
+              dy = e.clientY - touch.current[1];
+            touch.current = null;
+            if (Math.abs(dx) > 30 && Math.abs(dx) > Math.abs(dy)) {
+              swiped.current = true;
+              switchTo((selected + (dx < 0 ? 1 : -1) + tracks.length) % tracks.length);
+            }
+          }}
+          onClick={(e) => {
+            if (e.detail && swiped.current) return;
+            if (menu) {
+              options(false);
+              return;
+            }
+            if (active) pause();
+            else play();
+          }}
+        >
+          {state === "buffering" ? (
+            <span>
+              <LoaderCircle className="animate-spin" />
+            </span>
+          ) : (
+            !active && (
+              <span>
+                <Play fill="currentColor" />
+              </span>
+            )
+          )}
+        </button>
+      )}
+      <div className={styles.top}>
+        {multi && (
+          <div role="group" aria-label="Camera angle" className={styles.numbers}>
+            {tracks.map((t, i) => (
+              <button
+                key={t.index}
+                type="button"
+                onClick={() => switchTo(i)}
+                title={label(i)}
+                aria-label={"Angle " + (i + 1) + ", " + label(i)}
+                aria-pressed={!split && i === selected}
+              >
+                <span>{i + 1}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        <div className={styles.actions}>
+          <button type="button" aria-label="Angles options" aria-expanded={menu} onClick={() => options(!menu)}>
+            <span>
+              <Ellipsis size={19} />
+            </span>
+          </button>
+          <button type="button" aria-label={expanded ? "Exit full screen" : "Full screen"} onClick={fullscreen}>
+            <span>{expanded ? <Minimize2 size={17} /> : <Maximize2 size={17} />}</span>
+          </button>
+        </div>
+      </div>
+      {menu && (
+        <div
+          className={styles.menu}
+          role="group"
+          aria-label="Angles options"
+          onKeyDown={(e) => {
+            if (e.key === "Escape") options(false);
+          }}
+        >
+          {multi && (
+            <button
+              type="button"
+              onClick={() => {
+                setSplit(!split);
+                options(false);
+              }}
+            >
+              {split ? "Single Angle" : "View All Angles"}
+            </button>
+          )}
+          {audible && (
+            <>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={locked}
+                onClick={() => {
+                  lock(!locked);
+                  if (locked && tracks[selected].hasAudio !== false) chooseAudio(selected, muted);
+                }}
+              >
+                Audio Lock {locked && <Check size={17} />}
+              </button>
+              {tracks.map(
+                (t, i) =>
+                  t.hasAudio !== false && (
+                    <button
+                      key={t.index}
+                      type="button"
+                      aria-pressed={audio === i}
+                      onClick={() => chooseAudio(i, false)}
+                    >
+                      <span>{label(i)}</span>
+                      {audio === i && <Check size={17} />}
+                    </button>
+                  ),
+              )}
+              <button type="button" onClick={() => chooseAudio(audio, !muted)}>
+                {muted ? "Unmute" : "Mute"}
+                {muted ? <VolumeX size={17} /> : <Volume2 size={17} />}
+              </button>
+            </>
+          )}
         </div>
       )}
-      </div>
-      <div role="group" aria-label="Camera angle" className="flex flex-wrap gap-2">
-        {playback.tracks.map((item, index) => (
-          <button type="button" key={item.index} onClick={() => selectAngle(index)} aria-pressed={index === selected}
-            className="min-h-10 rounded-full border border-white/20 px-3 text-sm font-semibold hover:bg-white/10 aria-pressed:bg-white aria-pressed:text-black">
-            {item.camera || (item.user.username ? `@${item.user.username}` : `Angle ${index + 1}`)}
-          </button>
-        ))}
-      </div>
+      {state !== "failed" && (
+        <div className={styles.bottom} data-visible={showBar || !active || scrub !== null}>
+          <span>{clock(value)}</span>
+          <input
+            aria-label="Video position"
+            type="range"
+            step="0.01"
+            min="0"
+            max={duration}
+            value={value}
+            style={{
+              background:
+                "linear-gradient(to right,white " +
+                (value / duration) * 100 +
+                "%,#ffffff55 0) center / 100% 4px no-repeat",
+            }}
+            onPointerDown={(e) => {
+              e.currentTarget.setPointerCapture(e.pointerId);
+              resumeAfterDrag.current = active;
+              pause();
+              setScrub(time);
+            }}
+            onChange={(e) => {
+              const seconds = e.currentTarget.valueAsNumber;
+              if (scrub === null) transport.current?.seek(seconds);
+              else setScrub(seconds);
+            }}
+            onPointerUp={(e) => {
+              transport.current?.seek(e.currentTarget.valueAsNumber);
+              setScrub(null);
+              if (resumeAfterDrag.current) play();
+            }}
+            onPointerCancel={() => {
+              setScrub(null);
+              if (resumeAfterDrag.current) play();
+            }}
+          />
+          <span>{clock(duration)}</span>
+        </div>
+      )}
     </div>
   );
 }
