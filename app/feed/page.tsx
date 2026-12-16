@@ -1,5 +1,6 @@
 "use client";
 
+import { Moments } from "@/components/Moments";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { SponsoredCard } from "@/components/ads/SponsoredCard";
 import { PostCard } from "@/components/post/PostCard";
@@ -98,7 +99,7 @@ export default function FeedPage() {
       const supabase = setRealtimeAuth(session.token);
       if (!supabase) return;
       channel = supabase
-        .channel(`scrolls-web-feed-${session.user.id}`)
+        .channel(`scrolls-web-feed-${session.user.id}-${crypto.randomUUID()}`)
         .on("postgres_changes", { event: "*", schema: "public", table: "posts" }, () => refreshFeed(true))
         .on("postgres_changes", { event: "*", schema: "public", table: "comments" }, () => refreshFeed(true))
         .on(
@@ -199,6 +200,7 @@ export default function FeedPage() {
             </div>
           </details>
         </div>
+        {!selectedCity && <Moments/>}
         {loading ? <p className="rounded-2xl bg-white/[0.04] p-5 text-white/60">Loading feed...</p> : null}
         {error ? <p className="rounded-2xl border border-red-400/30 bg-red-500/10 p-5 text-red-200">{error}</p> : null}
         <div className="space-y-6">

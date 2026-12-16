@@ -1,5 +1,6 @@
 "use client";
 
+import { VoiceComposer } from "@/components/compose/VoiceComposer";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { Avatar } from "@/components/Avatar";
@@ -8,17 +9,17 @@ import { MusicComposer } from "@/components/compose/MusicComposer";
 import { PodcastComposer } from "@/components/compose/PodcastComposer";
 import { UploadProgressBar } from "@/components/compose/UploadProgressBar";
 import { SiteHeader } from "@/components/SiteHeader";
-import { createMediaPost, createTextPost, uploadPostMedia } from "@/lib/api/scrolls";
+import { request, createMediaPost, createTextPost, uploadPostMedia } from "@/lib/api/scrolls";
 import { buildVideoCaption, VIDEO_CATEGORY_OPTIONS, type VideoCategory } from "@/lib/video/category";
 import { canPostCarousel, hasSubscriberBenefits, videoPolicy } from "@/lib/account/entitlements";
 import { FeaturedMusicSelector } from "@/components/compose/FeaturedMusicPicker";
 import { buildFeaturedMusicCaption, type FeaturedMusicLink } from "@/lib/music/featured";
 import { buildCarouselCaption, CAROUSEL_MAX_EXTRAS } from "@/lib/post/carousel";
 import { parsePinURL } from "@/lib/post/linkPin";
-import { readFreshSession, readSession } from "@/lib/auth/session";
+import { readFreshSession } from "@/lib/auth/session";
 import type { AuthSession } from "@/lib/types/scrolls";
 
-type Mode = "text" | "pin" | "photo" | "video" | "music" | "podcast" | "article";
+type Mode = "voice" | "text" | "pin" | "photo" | "video" | "music" | "podcast" | "article";
 
 const MAX_TEXT = 2000;
 const MAX_CAPTION = 220;
@@ -40,9 +41,10 @@ function videoLimitMessage(maxSeconds: number): string {
 
 export default function ComposePage() {
   const router = useRouter();
-  const [session, setSession] = useState<AuthSession | null>(() => readSession());
+  const [session, setSession] = useState<AuthSession | null | undefined>(undefined);
   const [mode, setMode] = useState<Mode>("text");
   const [body, setBody] = useState("");
+  const [moment,setMoment] = useState(false);
   const [pinURL, setPinURL] = useState("");
   const [pinCaption, setPinCaption] = useState("");
   const pinAttempt = useRef<{ key: string; id: string } | null>(null);
@@ -66,7 +68,7 @@ export default function ComposePage() {
     let cancelled = false;
     readFreshSession().then((fresh) => {
       if (!cancelled) setSession(fresh);
-    });
+    }).catch(() => { if (!cancelled) setSession(null); });
     return () => {
       cancelled = true;
     };
@@ -193,9 +195,13 @@ export default function ComposePage() {
       if (mode === "pin") {
         if (!pin) return;
         const text = pinCaption.trim() || pin.url;
-        const key = JSON.stringify([fresh.user.id, pin.url, text]);
+        const key = JSON.stringify([fresh.user.id, pin.url, text,moment]);
         if (pinAttempt.current?.key !== key) pinAttempt.current = { key, id: crypto.randomUUID() };
-        await createTextPost(fresh.user.id, text, fresh.token, { id: pinAttempt.current.id, websiteURL: pin.url });
+        if (moment) {
+          if (!pin.url.startsWith("https://")) throw new Error("Use an HTTPS link for a Moment.");
+          const id=pinAttempt.current.id;
+          await request("/circles/moments",{method:"POST",headers:{"X-Idempotency-Key":"circle-link-moment-create-"+id},body:JSON.stringify({id,user_id:fresh.user.id,media_type:"link",link_url:pin.url,link_caption:pinCaption.trim()||null})},fresh.token);
+        } else await createTextPost(fresh.user.id, text, fresh.token, { id: pinAttempt.current.id, websiteURL: pin.url });
       } else if (mode === "text") {
         const trimmed = body.trim();
         if (!trimmed) return;
@@ -260,7 +266,7 @@ export default function ComposePage() {
           <h1 className="mt-2 text-4xl font-black">New scroll</h1>
         </div>
 
-        {!user ? (
+        {session === undefined ? <p role="status">Loading composer…</p> : !user ? (
           <div className="scrolls-glass rounded-[1.8rem] p-6">
             <p className="text-white/62">Log in to post a scroll.</p>
             <button
@@ -282,16 +288,16 @@ export default function ComposePage() {
             </div>
 
             <div className="mt-4 flex flex-wrap gap-2">
-              {(["text", "pin", "photo", "video", "music", "podcast", "article"] as Mode[]).map((value) => (
+              {(["text", "pin", "photo", "video", "voice", "music", "podcast", "article"] as Mode[]).map((value) => (
                 <button
                   key={value}
                   type="button"
                   onClick={() => selectMode(value)}
-                  className={`rounded-full px-4 py-2 text-sm font-black capitalize transition ${
+                  className={`rounded-full px-4 py-2 text-sm font-black transition ${
                     mode === value ? "bg-white text-black" : "border border-white/12 text-white/70 hover:bg-white/10"
                   }`}
                 >
-                  {value}
+                  {value === "voice" ? <><span aria-hidden>🎙 </span>Voice post</> : value[0].toUpperCase() + value.slice(1)}
                 </button>
               ))}
             </div>
@@ -306,7 +312,7 @@ export default function ComposePage() {
                   Blue verified, Gold, and founder accounts. Verify your account in the Scrolls app to unlock it.
                 </p>
               </div>
-            ) : mode === "music" ? (
+            ) : mode === "voice" ? <VoiceComposer /> : mode === "music" ? (
               <MusicComposer onPosted={() => router.push("/feed")} />
             ) : mode === "podcast" ? (
               <PodcastComposer onPosted={() => router.push("/feed")} />
@@ -314,6 +320,7 @@ export default function ComposePage() {
               <ArticleComposer onPosted={() => router.push("/feed")} />
             ) : (
             <form onSubmit={publish}>
+            {mode === "pin" && <label className="mb-4 flex items-center gap-3"><input type="checkbox" checked={moment} onChange={e=>setMoment(e.target.checked)}/>Share as a 24-hour Moment</label>}
             {mode === "pin" ? (
               <div className="mt-4 space-y-3">
                 <label className="block text-sm font-bold">
@@ -333,7 +340,7 @@ export default function ComposePage() {
                   <textarea
                     value={pinCaption}
                     onChange={(event) => setPinCaption(event.target.value)}
-                    maxLength={500}
+                    maxLength={moment?220:500}
                     rows={3}
                     className="mt-2 w-full rounded-2xl border border-white/10 bg-black px-4 py-3 text-white"
                   />
@@ -480,7 +487,7 @@ export default function ComposePage() {
                 disabled={!canPost}
                 className="rounded-full bg-scrolls-blue px-6 py-3 text-sm font-black text-white transition disabled:cursor-not-allowed disabled:opacity-40"
               >
-                {busy ? ((mode === "text" || mode === "pin") ? "Posting..." : "Uploading...") : "Post scroll"}
+                {busy ? ((mode === "text" || mode === "pin") ? "Posting..." : "Uploading...") : mode==="pin" && moment ? "Post Moment" : "Post scroll"}
               </button>
             </div>
             {busy && (mode === "photo" || mode === "video") ? <UploadProgressBar value={progress} /> : null}

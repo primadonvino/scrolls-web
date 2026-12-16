@@ -4,6 +4,9 @@ const instagramHosts = ['instagram.com', 'www.instagram.com', 'm.instagram.com',
 const tiktokHosts = ['tiktok.com', 'www.tiktok.com', 'm.tiktok.com', 'vm.tiktok.com', 'vt.tiktok.com'];
 const facebookHosts = ['facebook.com', 'www.facebook.com', 'm.facebook.com', 'fb.watch'];
 const redditHosts = ['reddit.com', 'www.reddit.com', 'old.reddit.com', 'new.reddit.com', 'm.reddit.com', 'np.reddit.com'];
+const twitchHosts = ['twitch.tv', 'www.twitch.tv', 'm.twitch.tv', 'player.twitch.tv'];
+const kickHosts = ['kick.com', 'www.kick.com', 'm.kick.com', 'player.kick.com'];
+const nonChannels = new Set('about account browse categories category clip clips creator dashboard directory downloads drops embed following friends help home inventory jobs login messages moderator p popout prime privacy search settings signup store subscriptions team terms turbo video videos wallet'.split(' '));
 
 export function findPinEmbed(raw: string): PinEmbed | null {
   let url: URL;
@@ -13,7 +16,15 @@ export function findPinEmbed(raw: string): PinEmbed | null {
   const path = url.pathname.split('/').filter(Boolean);
   let provider: string | undefined;
   let reference: string | undefined;
-  if (instagramHosts.includes(host)
+  if (twitchHosts.includes(host) || kickHosts.includes(host)) {
+    provider = twitchHosts.includes(host) ? 'twitch' : 'kick';
+    if (host === 'player.twitch.tv') {
+      if (!path.length) reference = url.searchParams.get('channel') ?? undefined;
+    } else if (path.length === 1 && !Array.from(url.searchParams.keys()).some(key => ['clip', 'clip_id', 'video'].includes(key.toLowerCase()))) {
+      reference = path[0];
+    }
+    reference = reference?.toLowerCase();
+  } else if (instagramHosts.includes(host)
       && path.length === 2 && ['p', 'reel', 'reels', 'tv'].includes(path[0])) {
     [provider, reference] = ['instagram', `${path[0] === 'reels' ? 'reel' : path[0]}.${path[1]}`];
   } else if (['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be'].includes(host)) {
@@ -57,6 +68,12 @@ export function findPinEmbed(raw: string): PinEmbed | null {
 
 export function validatePinEmbed(provider: string, reference: string): PinEmbed | null {
   switch (provider) {
+    case 'twitch':
+    case 'kick': {
+      const format = provider === 'twitch' ? /^[a-z0-9_]{1,25}$/ : /^[a-z0-9_-]{1,64}$/;
+      return format.test(reference) && !nonChannels.has(reference)
+        ? { provider, reference, height: provider === 'twitch' ? 300 : 220 } : null;
+    }
     case 'instagram':
       return /^(p|reel|tv)\.[A-Za-z0-9_-]{1,32}$/.test(reference)
         ? { provider, reference, height: reference.startsWith('reel.') ? 640 : 500 } : null;
@@ -98,8 +115,12 @@ export function pinShareProvider(raw: string): 'tiktok' | 'instagram' | 'faceboo
   return null;
 }
 
-export function pinVideoPlayerURL(embed: PinEmbed): string | null {
+export function pinVideoPlayerURL(embed: PinEmbed, parent = 'scrolls.adastra.love'): string | null {
   switch (embed.provider) {
+    case 'twitch':
+      return `https://player.twitch.tv/?${new URLSearchParams({channel: embed.reference, parent, autoplay: 'false', playsinline: 'true'})}`;
+    case 'kick':
+      return `https://player.kick.com/${embed.reference}?autoplay=false&allowfullscreen=true`;
     case 'youtube':
       return `https://www.youtube-nocookie.com/embed/${embed.reference}?playsinline=1`;
     case 'tiktok':

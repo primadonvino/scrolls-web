@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Avatar } from "@/components/Avatar";
@@ -11,6 +12,42 @@ import { parseArticle } from "@/lib/article/article";
 import { postPosterURL } from "@/lib/media/urls";
 import { parseMusicPost, strippedCaption } from "@/lib/music/markers";
 import type { ScrollsPost, ScrollsUser } from "@/lib/types/scrolls";
+
+import { SEARCH_ENGINES, searchEngineByKey, searchEngineUrl } from "@/lib/iris/search-engines";
+import { SITES, siteByKey, destinationUrl } from "@/lib/iris/sites";
+
+const Games = dynamic(()=>import("@/components/games/Games"),{ssr:false});
+
+function IrisSearch({ query }: { query: string }) {
+  const [provider, setProvider] = useState("google");
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("scrolls.iris.engine");
+      if (saved && (searchEngineByKey(saved) || siteByKey(saved))) setProvider(saved);
+    } catch { /* Storage is optional. */ }
+  }, []);
+  const site = siteByKey(provider);
+  const engine = searchEngineByKey(provider) ?? SEARCH_ENGINES[0];
+  const label = site ? `Search ${site.name}` : "Search web";
+  return (
+    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm font-semibold">
+      <label className="flex items-center gap-2 text-scrolls-gold">
+        Iris
+        <select className="rounded-full border border-white/15 bg-scrolls-panel px-3 py-2 text-white" value={provider}
+          onChange={(event) => {
+            setProvider(event.target.value);
+            try { localStorage.setItem("scrolls.iris.engine", event.target.value); } catch { /* Optional preference. */ }
+          }}>
+          <optgroup label="Web search">{SEARCH_ENGINES.map((item) => <option key={item.key} value={item.key}>{item.name}</option>)}</optgroup>
+          <optgroup label="Sites · use @handle for profiles">{SITES.map((item) => <option key={item.key} value={item.key}>{item.name}</option>)}</optgroup>
+        </select>
+      </label>
+      <a target="_blank" rel="noopener noreferrer" aria-disabled={!query}
+        href={query ? (site ? destinationUrl(site, query) : searchEngineUrl(engine, query)) : undefined}
+        className="rounded-full bg-white/10 px-4 py-2 hover:bg-white/15 aria-disabled:opacity-40">{label} ↗</a>
+    </div>
+  );
+}
 
 function authorName(post: ScrollsPost): string {
   const a = post.author ?? post.user;
@@ -76,7 +113,9 @@ export default function SearchPage() {
     return { articles, music, podcasts, scrolls };
   }, [posts]);
 
-  const empty = searched && !users.length && !posts.length;
+  const game = query.trim().toLowerCase();
+  const playable = ["dice","chess","checkers","runna"].includes(game);
+  const empty = !playable && searched && !users.length && !posts.length;
 
   return (
     <div>
@@ -95,6 +134,8 @@ export default function SearchPage() {
           className="w-full rounded-full border border-white/12 bg-black px-5 py-3 text-base text-white outline-none placeholder:text-white/30 focus:border-white/30"
         />
 
+        <IrisSearch query={query.trim()} />
+        {playable && <Games key={game} name={game}/>}
         {error ? <p className="mt-5 rounded-2xl border border-red-400/30 bg-red-500/10 p-4 text-red-200">{error}</p> : null}
         {loading ? <p className="mt-5 text-white/55">Searching…</p> : null}
         {empty ? <p className="mt-5 text-white/50">No matches for &ldquo;{query.trim()}&rdquo;.</p> : null}

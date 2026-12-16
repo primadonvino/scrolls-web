@@ -46,7 +46,35 @@ function SharedPinFrame({ url, source }: { url: string; source: string }) {
   </div>;
 }
 
+function LiveChannel({ embed, source }: { embed: PinEmbed; source: string }) {
+  const container = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+  const [scale, setScale] = useState(1);
+  useEffect(() => {
+    const node = container.current;
+    if (!node) return;
+    const visibility = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting));
+    visibility.observe(node);
+    // Keep Twitch's 400 × 300 viewport intact and fit its controls within narrow cards.
+    const size = new ResizeObserver(([entry]) => {
+      const width = entry.contentRect.width;
+      if (width > 0) setScale(Math.min(1, width / 400));
+    });
+    if (embed.provider === 'twitch') size.observe(node);
+    return () => { visibility.disconnect(); size.disconnect(); };
+  }, [embed.provider]);
+  const src = visible && pinVideoPlayerURL(embed, window.location.hostname);
+  return <div ref={container} className="relative aspect-video w-full overflow-hidden rounded-2xl bg-black"
+    style={{ minHeight: embed.height * scale }}>
+    {src && <iframe title={`${source} stream · ${embed.reference}`} src={src} loading="lazy"
+      allow="fullscreen; encrypted-media; picture-in-picture" allowFullScreen referrerPolicy="strict-origin-when-cross-origin"
+      className="absolute inset-0 block origin-top-left"
+      style={{ width: `${100 / scale}%`, height: `${100 / scale}%`, transform: `scale(${scale})` }} />}
+  </div>;
+}
+
 function PinEmbedFrame({ embed, source }: { embed: PinEmbed; source: string }) {
+  if (embed.provider === 'twitch' || embed.provider === 'kick') return <LiveChannel embed={embed} source={source} />;
   if (embed.provider === 'instagram') {
     return <InstagramFrame key={embed.reference} reference={embed.reference} />;
   }

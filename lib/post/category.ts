@@ -8,6 +8,7 @@ import { parseVideoCategory } from "@/lib/video/category";
 /** Profile post-type filters, mirroring iOS `ProfileScrollFilter`. */
 export type PostCategory =
   | "all"
+  | "voice"
   | "writing"
   | "drawings"
   | "photos"
@@ -34,6 +35,7 @@ export const POST_CATEGORY_MENU: CategoryNode[] = [
   { value: "writing", label: "Writing" },
   { value: "drawings", label: "Drawings" },
   { value: "photos", label: "Photos" },
+  { value: "voice", label: "Voice posts" },
   { value: "podcasts", label: "Podcasts" },
   {
     label: "Video",
@@ -111,6 +113,8 @@ export function postMatchesCategory(
   profile?: ScrollsUser | null
 ): boolean {
   if (category === "all") return true;
+  if (post.caption?.startsWith("[VOICE] ")) return category === "voice";
+  if (category === "voice") return false;
   const music = parseMusicPost(post.caption);
   const type = post.mediaPreview?.type ?? post.type ?? "";
 

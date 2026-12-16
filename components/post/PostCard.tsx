@@ -10,6 +10,7 @@ import { AnglesPostPlayer } from "@/components/post/AnglesPostPlayer";
 import { PinPostFrame } from "@/components/post/PinPostFrame";
 import { isPodcastPin, PodcastPinPlayer } from "@/components/post/PodcastPinPlayer";
 import { ArticleCard } from "@/components/post/ArticleCard";
+import { VoicePlayer } from "@/components/post/VoicePlayer";
 import { MusicCard } from "@/components/post/MusicCard";
 import { PhotoCarousel } from "@/components/post/PhotoCarousel";
 import { PostActions } from "@/components/post/PostActions";
@@ -48,7 +49,8 @@ export function PostCard({
   const isArticle = !isMusic && isArticlePost(post);
   const anglesID = anglesPostID(post);
   const pin = !isMusic && !isArticle ? parseLinkPin(post) : null;
-  const isVideo = !isMusic && !isArticle && (anglesID !== null || (post.mediaPreview?.type ?? post.type) === "video");
+  const voice = caption.match(/^\[VOICE\] [1-9]\d{0,4} [0-9a-f]{48}(?=\r?\n|$)/)?.[0];
+  const isVideo = !voice && !isMusic && !isArticle && (anglesID !== null || (post.mediaPreview?.type ?? post.type) === "video");
   const videoLabel = isVideo ? videoCategoryLabel(parseVideoCategory(post.caption)) : null;
   const playlistMeta = parsePlaylistPost(post.caption);
   const featured = !isMusic && !isArticle && !playlistMeta ? parseFeaturedMusic(post.caption) : null;
@@ -113,7 +115,7 @@ export function PostCard({
         </Link>
       ) : null}
       {featured && isPhoto ? <FeaturedAudioSnippet targetRef={articleRef} link={featured} /> : null}
-      {playlistMeta ? (
+      {voice && postMediaURL(post) ? <VoicePlayer id={post.id} url={postMediaURL(post)!} header={voice} author={displayName}/> : playlistMeta ? (
         <PlaylistCard post={post} meta={playlistMeta} />
       ) : isMusic ? (
         <MusicCard post={post} />

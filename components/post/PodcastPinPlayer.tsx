@@ -52,6 +52,7 @@ export function PodcastPinPlayer({ url, postID, title }: { url: string; postID: 
       <button type="button" onClick={() => isCurrent ? player.toggle() : player.play({ id: postID, ...audio })}
         className="flex min-h-[76px] w-full items-center gap-3 rounded-2xl bg-white/5 p-3 text-left hover:bg-white/10"
         aria-label={`${playing ? "Pause" : "Play"} ${audio.title}`}>
+        {"artworkURL" in audio && audio.artworkURL && <img alt="" loading="lazy" className="h-16 w-16 rounded-xl object-cover" src={audio.artworkURL}/>}
         <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white text-black">
           {playing ? <Pause size={17} /> : <Play size={17} />}
         </span>

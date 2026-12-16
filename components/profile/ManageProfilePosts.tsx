@@ -8,6 +8,7 @@ import { parsePlaylistPost } from "@/lib/music/playlist";
 import type { ScrollsPost } from "@/lib/types/scrolls";
 
 function title(post: ScrollsPost) {
+  if (post.caption?.startsWith("[VOICE] ")) return post.caption.split("\n").slice(1).join("\n").trim() || "Voice post";
   const text = post.quoteText ?? post.quote_text ?? post.textBody ?? post.text_body ?? post.caption;
   if (text?.trim() && !/^https?:\/\/[^\s]+$/.test(text.trim())) return text.trim();
   const origin = post.rescrollOrigin ?? post.rescroll_origin;

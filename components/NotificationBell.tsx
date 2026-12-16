@@ -55,7 +55,7 @@ export function NotificationBell() {
       const supabase = setRealtimeAuth(session.token);
       if (!supabase) return;
       channel = supabase
-        .channel(`scrolls-web-notifications-${session.user.id}`)
+        .channel(`scrolls-web-notifications-${session.user.id}-${crypto.randomUUID()}`)
         .on(
           "postgres_changes",
           {

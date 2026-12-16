@@ -65,7 +65,8 @@ export function PostActions({ post, onBlocked, onDeleted, onCaptionUpdated }: Pr
   const [deleted, setDeleted] = useState(false);
   const [editingCaption, setEditingCaption] = useState(false);
   const [captionDraft, setCaptionDraft] = useState(post.caption ?? "");
-  const isVideoPost = (post.mediaPreview?.type ?? post.type) === "video" && !isMusicOrPodcast(post);
+  const voice = post.caption?.match(/^\[VOICE\] [1-9]\d{0,4} [0-9a-f]{48}(?=\r?\n|$)/)?.[0];
+  const isVideoPost = !voice && (post.mediaPreview?.type ?? post.type) === "video" && !isMusicOrPodcast(post);
   const [editVideoCategory, setEditVideoCategory] = useState<VideoCategory>(() => parseVideoCategory(post.caption));
 
   const author = post.author ?? post.user;
@@ -96,7 +97,7 @@ export function PostActions({ post, onBlocked, onDeleted, onCaptionUpdated }: Pr
     if (!freshSession?.token || !freshSession.user?.id) return;
     // For a video post, re-attach the [VIDEO_CATEGORY] marker so editing the
     // caption can also recategorize it (Video / Short film / Music video).
-    const next = isVideoPost
+    const next = voice ? (voice+"\n"+captionDraft.trim()).trim() : isVideoPost
       ? buildVideoCaption(captionDraft, editVideoCategory)
       : captionDraft.trim() || null;
     setBusy("caption");
@@ -428,7 +429,7 @@ export function PostActions({ post, onBlocked, onDeleted, onCaptionUpdated }: Pr
                       // Video posts edit the clean caption + a category picker;
                       // everything else edits the raw caption so other markers
                       // (e.g. photo carousels) are preserved untouched.
-                      if (isVideoPost) {
+                      if (isVideoPost || voice) {
                         setCaptionDraft(strippedCaption(post.caption) ?? "");
                         setEditVideoCategory(parseVideoCategory(post.caption));
                       } else {

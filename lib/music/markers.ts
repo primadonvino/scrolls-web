@@ -280,6 +280,7 @@ export function strippedCaption(caption?: string | null): string | null {
     .split(/\r?\n/)
     .filter((line) => {
       const up = line.trim().toUpperCase();
+      if (up.startsWith("[VOICE] ")) return false;
       if (up.startsWith("[VIDEO_CATEGORY]")) return false;
       if (up.startsWith("[FEATURED_MUSIC_BASE64]") || up.startsWith("[VIDEO_FEATURED_MUSIC_BASE64]")) return false;
       if (up.startsWith("[MUSIC_PLAYLIST_BASE64]")) return false;

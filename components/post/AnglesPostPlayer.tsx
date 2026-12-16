@@ -17,6 +17,7 @@ export function AnglesPostPlayer({ postID }: { postID: string }) {
   const position = useRef(0);
   const shouldPlay = useRef(true);
   const track = playback?.tracks[selected];
+  const caption = playback?.videoCaption;
   const duration = (playback?.durationMS ?? 0) / 1000;
   const start = (track?.offsetMS ?? 0) / 1000;
   const rate = track?.rate ?? 1;
@@ -96,6 +97,7 @@ export function AnglesPostPlayer({ postID }: { postID: string }) {
 
   return (
     <div className="space-y-2">
+      <div className="relative overflow-hidden rounded-2xl" style={{ containerType: "inline-size" }}>
       <video
         key={track.video}
         ref={video}
@@ -123,6 +125,19 @@ export function AnglesPostPlayer({ postID }: { postID: string }) {
         }}
         onError={() => setUnavailable(true)}
       />
+      {caption?.text && (
+        <div className="pointer-events-none absolute inset-x-1.5 bottom-11 top-[52px]">
+          <span className="absolute w-max max-w-full whitespace-pre-wrap break-words rounded-xl bg-black/60 px-[3cqw] py-[1.6cqw] text-center font-semibold leading-tight text-white"
+            style={{
+              left: `${caption.x * 100}%`, top: `${caption.y * 100}%`,
+              transform: `translate(${-caption.x * 100}%, ${-caption.y * 100}%)`,
+              fontSize: `min(${5.4 * caption.scale}cqw, 5vh)`, overflowWrap: "anywhere",
+            }}>
+            {caption.text}
+          </span>
+        </div>
+      )}
+      </div>
       <div role="group" aria-label="Camera angle" className="flex flex-wrap gap-2">
         {playback.tracks.map((item, index) => (
           <button type="button" key={item.index} onClick={() => selectAngle(index)} aria-pressed={index === selected}

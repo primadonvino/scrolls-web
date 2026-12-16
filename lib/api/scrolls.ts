@@ -396,6 +396,7 @@ export async function uploadPostMedia(
 
 export async function createMediaPost(
   params: {
+    id?: string;
     authorID: string;
     type: "photo" | "video";
     caption?: string | null;
@@ -409,7 +410,7 @@ export async function createMediaPost(
   return request<CreatePostResponse>("/posts", {
     method: "POST",
     body: JSON.stringify({
-      id: crypto.randomUUID(),
+      id: params.id ?? crypto.randomUUID(),
       authorID: params.authorID,
       user_id: params.authorID,
       type: params.type,
@@ -1118,7 +1119,7 @@ export type AnglesPlaybackTrack = {
 };
 
 export async function fetchAnglesPlayback(postID: string, session: AuthSession | null, signal: AbortSignal) {
-  return request<{ durationMS: number; tracks: AnglesPlaybackTrack[] }>("/angles", {
+  return request<{ durationMS: number; videoCaption?: { text: string; x: number; y: number; scale: number } | null; tracks: AnglesPlaybackTrack[] }>("/angles", {
     method: "POST",
     body: JSON.stringify({ action: "play", postID, accountID: session?.user.id }),
     signal
