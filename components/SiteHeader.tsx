@@ -91,8 +91,10 @@ export function SiteHeader() {
       ];
 
   return (
-    <header className="sticky top-0 z-40 border-b border-white/[0.06] bg-scrolls-black/80 backdrop-blur-2xl">
-      <div className="mx-auto flex w-full max-w-6xl items-center justify-between px-5 py-4">
+    <header
+      className={`sticky top-0 flex max-h-screen flex-col border-b border-white/[0.06] bg-scrolls-black/80 backdrop-blur-2xl supports-[height:100dvh]:max-h-[100dvh] ${menuOpen || accountMenuOpen ? "z-[55]" : "z-40"}`}
+    >
+      <div className="mx-auto flex w-full max-w-6xl shrink-0 items-center justify-between px-5 py-4">
         <Link href="/" aria-label="Scrolls home" className="origin-left" onClick={() => setMenuOpen(false)}>
           <BrandMark compact />
         </Link>
@@ -163,12 +165,22 @@ export function SiteHeader() {
 
       {/* Mobile menu — icon + label rows */}
       {menuOpen ? (
-        <nav className="border-t border-white/[0.06] px-5 py-3 sm:hidden">
+        <nav
+          aria-label="Mobile navigation"
+          className="min-h-0 overflow-y-auto overscroll-y-contain border-t border-white/[0.06] px-5 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:hidden"
+        >
           <div className="flex flex-col gap-1">
             {signedIn ? (
-              <div className="mb-2 rounded-2xl border border-white/10 bg-white/[0.04] p-3">
-                <p className="mb-2 text-xs font-black uppercase tracking-[0.18em] text-white/38">Switch account</p>
-                <div className="space-y-1">
+              <details className="group mb-2 rounded-2xl border border-white/10 bg-white/[0.04] px-3">
+                <summary className="flex cursor-pointer list-none items-center gap-3 py-3 [&::-webkit-details-marker]:hidden">
+                  <Avatar user={accounts.find((account) => account.user.id === activeUserID)?.user} size={36} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-bold">Switch account</span>
+                    {username && <span className="block truncate text-xs text-white/60">@{username}</span>}
+                  </span>
+                  <ChevronDown size={18} aria-hidden className="text-white/65 group-open:rotate-180" />
+                </summary>
+                <div className="space-y-1 border-t border-white/10 pt-2">
                   {accounts.map((account) => (
                     <button
                       key={account.user.id}
@@ -197,11 +209,11 @@ export function SiteHeader() {
                 <button
                   type="button"
                   onClick={signOut}
-                  className="flex w-full items-center gap-2 rounded-xl px-2 py-2 text-sm font-bold text-red-100/80 transition hover:bg-red-400/10"
+                  className="mb-2 flex w-full items-center gap-2 rounded-xl px-2 py-2 text-sm font-bold text-red-100/80 transition hover:bg-red-400/10"
                 >
                   <LogOut size={17} /> Log out
                 </button>
-              </div>
+              </details>
             ) : null}
             {links.map((link) => (
               <Link
@@ -246,9 +258,9 @@ function AccountSwitcherMenu({
   onSignOut: () => void;
 }) {
   return (
-    <div className="absolute right-0 top-full z-50 mt-3 w-80 overflow-hidden rounded-[1.4rem] border border-white/12 bg-[#111113]/95 p-2 shadow-2xl shadow-black/50 backdrop-blur-xl">
+    <div className="absolute right-0 top-full z-50 mt-3 max-h-[min(31rem,calc(100vh-6rem))] w-80 overflow-y-auto overscroll-y-contain supports-[height:100dvh]:max-h-[min(31rem,calc(100dvh-6rem))] rounded-[1.4rem] border border-white/12 bg-[#111113]/95 p-2 shadow-2xl shadow-black/50 backdrop-blur-xl">
       <p className="px-3 py-2 text-xs font-black uppercase tracking-[0.18em] text-white/38">Scrolls accounts</p>
-      <div className="max-h-80 overflow-y-auto">
+      <div>
         {accounts.map((account) => (
           <button
             key={account.user.id}
